@@ -1,0 +1,116 @@
+name: Build minimal Fedora Live ISO
+
+# GitHub-hosted runners are Ubuntu, but the builder itself requires a Fedora
+# host. We therefore run the whole build inside a privileged Fedora container
+# on the runner. Mounting the chroot and using livemedia-creator needs CAP_SYS_ADMIN.
+
+on:
+  workflow_dispatch:
+    inputs:
+      fedora_version:
+        description: Fedora release used for the rootfs and ISO
+        required: true
+        default: "45"
+        type: string
+      compression:
+        description: SquashFS compression
+        required: true
+        default: xz
+        type: choice
+        options:
+          - xz
+          - zstd
+          - gzip
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fedora-mini-iso-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FEDORA_VERSION: ${{ inputs.fedora_version || '45' }}
+  SQUASHFS_COMPRESSION: ${{ inputs.compression || 'xz' }}
+  TARGET_NAME: fedora-base
+  TARGET_BUSINESS_NAME: Fedora Base
+  TARGET_BUILD_VERSION: ci
+
+jobs:
+  build:
+    name: Build minimal Fedora Live ISO
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Cache downloaded RPMs
+        uses: actions/cache@v4
+        with:
+          path: dnf-cache
+          key: fedora-rpm-${{ env.FEDORA_VERSION }}-${{ hashFiles('args.sh', 'minimal.ks', 'mods/**/install.sh', 'mods/install_all_mods.sh') }}
+          restore-keys: |
+            fedora-rpm-${{ env.FEDORA_VERSION }}-
+
+      - name: Prepare in-container build script
+        run: |
+          cat > "$RUNNER_TEMP/fedora-build.sh" <<'SCRIPT'
+          #!/bin/bash
+          set -euxo pipefail
+
+          # fedora:45 containers do not ship sudo by default; the builder
+          # refuses to run as root and uses sudo for chroot/mount operations.
+          dnf -y install sudo
+
+          if ! id builder >/dev/null 2>&1; then
+            useradd -m -u 1001 builder
+          fi
+          echo "builder ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/builder
+          chmod 0440 /etc/sudoers.d/builder
+          chown -R builder:builder /workspace
+
+          cd /workspace
+          su -p builder -c 'make bootstrap && make'
+          SCRIPT
+          chmod +x "$RUNNER_TEMP/fedora-build.sh"
+
+      - name: Build ISO inside privileged Fedora container
+        run: |
+          docker run --rm --privileged \
+            -e CI=1 \
+            -e TARGET_FEDORA_VERSION="$FEDORA_VERSION" \
+            -e ALLOW_CROSS_VERSION_BUILD=1 \
+            -e SQUASHFS_COMPRESSION="$SQUASHFS_COMPRESSION" \
+            -e TARGET_NAME="$TARGET_NAME" \
+            -e TARGET_BUSINESS_NAME="$TARGET_BUSINESS_NAME" \
+            -e TARGET_BUILD_VERSION="$TARGET_BUILD_VERSION" \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -v "$RUNNER_TEMP/fedora-build.sh:/fedora-build.sh:ro" \
+            -w /workspace \
+            "fedora:$FEDORA_VERSION" \
+            bash /fedora-build.sh
+
+      - name: Inspect build output
+        run: |
+          ls -lh dist/
+          sha256sum dist/*.iso
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fedora-minimal-${{ env.FEDORA_VERSION }}-${{ github.run_number }}
+          path: |
+            dist/*.iso
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14

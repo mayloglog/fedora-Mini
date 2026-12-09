@@ -41,6 +41,10 @@ make iso           # repack the customized rootfs into dist/*.iso
 
 Then boot the ISO from dist/ to verify it, or open it in Cubic to customize.
 
+## CI build on GitHub
+
+.github/workflows/build-iso.yml builds the minimal ISO on a GitHub-hosted runner. Because GitHub runners are Ubuntu while this builder requires a Fedora host, the workflow runs the whole build inside a privileged Fedora container. Trigger it manually from the Actions tab with Run workflow, or push to main/master. The manual dispatch lets you choose the Fedora release (default 45) and the SquashFS compression. Download the finished ISO from the workflow run's Artifacts section; downloaded RPMs are cached between runs. Nothing is published as a GitHub release automatically.
+
 ## Workflows
 
 There are three entry points with deliberately different behaviour:
@@ -66,6 +70,8 @@ All settings live in args.sh. make customize and make menuconfig edit this file 
 - KEEP_DOWNLOADED_RPMS — keep downloaded .rpm files between builds (default 1, recommended). The cache directory is bind-mounted into the chroot so downloads land there directly and survive an interrupted build.
 - DNF_CACHE_DIR — persistent RPM cache directory (default dnf-cache/).
 - SQUASHFS_COMPRESSION — xz (default), zstd, gzip, lzo or lz4. Passed to lorax via --squashfs_args when the installed version supports it; otherwise lorax's own default is used.
+
+Most of these values can also be set as environment variables; the CI workflow uses this to build Fedora 45 without editing args.sh.
 
 ## How the build works
 
@@ -135,6 +141,10 @@ make iso           # 把定制后的 rootfs 重新打包为 dist/*.iso
 
 从 dist/ 启动 ISO 验证，或用 Cubic 打开继续定制。
 
+## GitHub 自动构建
+
+.github/workflows/build-iso.yml 会在 GitHub 托管 runner 上构建最小化 ISO。由于 GitHub runner 是 Ubuntu，而本项目要求 Fedora 宿主，工作流会把整个构建放进一个特权 Fedora 容器中执行。可以在 Actions 页面手动触发 Run workflow，或推送到 main/master 自动触发。手动触发时可选择 Fedora 版本（默认 45）和 SquashFS 压缩算法。构建完成后从该次运行的 Artifacts 下载 ISO；下载的 RPM 会在多次运行间复用缓存。不会自动发布 GitHub Release。
+
 ## 工作流
 
 三个入口的行为有意区分：
@@ -160,6 +170,8 @@ make iso           # 把定制后的 rootfs 重新打包为 dist/*.iso
 - KEEP_DOWNLOADED_RPMS —— 在多次构建间保留下载的 .rpm（默认 1，推荐）。缓存目录通过 bind mount 挂进 chroot，下载直接落入其中，中断的构建可续跑。
 - DNF_CACHE_DIR —— 持久化 RPM 缓存目录（默认 dnf-cache/）。
 - SQUASHFS_COMPRESSION —— xz（默认）、zstd、gzip、lzo 或 lz4。当安装的 lorax 支持时通过 --squashfs_args 传入，否则使用 lorax 自身默认值。
+
+这些配置大多也可以用环境变量覆盖，CI 工作流就是通过这种方式在不修改 args.sh 的情况下构建 Fedora 45。
 
 ## 构建原理
 

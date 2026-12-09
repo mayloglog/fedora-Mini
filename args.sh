@@ -27,25 +27,25 @@ export LANGUAGE=en_US:en
 # Fedora release number used by dnf --releasever and the Live media.
 # Use a number such as 43, 42, 41, or "rawhide".
 # `make customize` sets this interactively.
-export TARGET_FEDORA_VERSION="43"
+export TARGET_FEDORA_VERSION="${TARGET_FEDORA_VERSION:-43}"
 
 # Set to 1 to build a Fedora release different from the host's own release.
 # dnf --installroot handles cross-release roots well; keep 1 when you build
 # a newer ISO on an older Fedora workstation. Set 0 to require an exact match.
-export ALLOW_CROSS_VERSION_BUILD="1"
+export ALLOW_CROSS_VERSION_BUILD="${ALLOW_CROSS_VERSION_BUILD:-1}"
 
 # Fedora package mirror. The repo files use the Fedora metalink service under
 # this host; any mirror exposing the standard Fedora directory layout works.
-export FEDORA_MIRROR="https://mirrors.fedoraproject.org"
+export FEDORA_MIRROR="${FEDORA_MIRROR:-https://mirrors.fedoraproject.org}"
 
 # Lowercase system name. Also used as the ISO marker file and hostname.
-export TARGET_NAME="fedora-base"
+export TARGET_NAME="${TARGET_NAME:-fedora-base}"
 
 # Human-readable system name shown by the ISO and live boot menu.
-export TARGET_BUSINESS_NAME="Fedora Base"
+export TARGET_BUSINESS_NAME="${TARGET_BUSINESS_NAME:-Fedora Base}"
 
 # Version number for the generated ISO.
-export TARGET_BUILD_VERSION="1.0.0"
+export TARGET_BUILD_VERSION="${TARGET_BUILD_VERSION:-1.0.0}"
 
 # Target CPU architecture in Fedora basearch form: x86_64 or aarch64.
 export TARGET_ARCH="${TARGET_ARCH:-$(uname -m 2>/dev/null || printf 'x86_64')}"
@@ -68,7 +68,7 @@ export CUSTOM_DNF_REPO_PATH="artifacts/$TARGET_NAME"
 # Set to 1 to keep dnf-downloaded .rpm files between builds. A build that was
 # interrupted by a network failure can then reuse packages instead of
 # downloading them again. The cache is bind-mounted into the chroot.
-export KEEP_DOWNLOADED_RPMS="1"
+export KEEP_DOWNLOADED_RPMS="${KEEP_DOWNLOADED_RPMS:-1}"
 
 # Persistent directory for the preserved .rpm files.
 export DNF_CACHE_DIR="$SCRIPT_DIR/dnf-cache"
@@ -84,4 +84,4 @@ export DNF_CACHE_DIR="$SCRIPT_DIR/dnf-cache"
 #   lzo   - fastest, larger image
 # Passed to livemedia-creator via --squashfs_args when the installed lorax
 # supports it; otherwise lorax's own default is used.
-export SQUASHFS_COMPRESSION="xz"
+export SQUASHFS_COMPRESSION="${SQUASHFS_COMPRESSION:-xz}"
