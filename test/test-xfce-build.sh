@@ -24,7 +24,10 @@ source "$PROJECT_DIR/shared.sh"
 # Keep logs and markers next to the test script, while all build paths below
 # stay relative to the project root.
 RESULT_DIR="$SCRIPT_DIR/test-results"
-MARKER="/root/.xfce-iso-test-marker"
+# /root inside the rootfs is 0700 root:root. The test runs as an unprivileged
+# user on the host, so a marker there cannot be stat'ed from outside the
+# chroot. Use a world-writable directory that survives until the check below.
+MARKER="/var/tmp/.xfce-iso-test-marker"
 mkdir -p "$RESULT_DIR"
 
 fail() {
@@ -72,7 +75,8 @@ dnf -y install --setopt=install_weak_deps=False \
         xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings \
         thunar xfce4-terminal xfce4-appfinder \
         lightdm xorg-x11-server-Xorg
-echo ok > /root/.xfce-iso-test-marker
+mkdir -p /var/tmp
+echo ok > /var/tmp/.xfce-iso-test-marker
 EOS
 
 # build.sh intentionally swallows the chroot exit status, so success is
