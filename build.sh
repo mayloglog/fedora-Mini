@@ -299,12 +299,20 @@ if [[ ! -f "$initrd" ]]; then
     exit 1
 fi
 
+# lsinitrd without -m lists files, where the module name is not guaranteed to
+# appear verbatim. -m lists dracut modules; keep the plain listing as a
+# fallback for older dracut releases.
+has_live_module() {
+    lsinitrd -m "$initrd" 2>/dev/null | grep -q 'dmsquash-live' || \\
+        lsinitrd "$initrd" 2>/dev/null | grep -q 'dmsquash-live'
+}
+
 # Repair rather than merely report: if dmsquash-live is absent, force-add it.
-if ! lsinitrd "$initrd" 2>/dev/null | grep -q 'dmsquash-live'; then
+if ! has_live_module; then
     print_warn "dmsquash-live missing from initrd; retrying with an explicit --add"
     dracut -f --add dmsquash-live --kver "$kernel_version" "$initrd"
 fi
-if ! lsinitrd "$initrd" 2>/dev/null | grep -q 'dmsquash-live'; then
+if ! has_live_module; then
     print_error "Live module dmsquash-live is missing from $initrd; refusing to build the ISO"
     exit 1
 fi
