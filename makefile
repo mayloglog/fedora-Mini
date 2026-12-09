@@ -7,6 +7,7 @@ SHELL         := /usr/bin/env bash
 # needed (unlike the Ubuntu casper flow this project was derived from).
 DEPS := \
   dnf \
+  make \
   sudo \
   util-linux \
   lorax \

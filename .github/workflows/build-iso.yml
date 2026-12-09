@@ -68,9 +68,9 @@ jobs:
           #!/bin/bash
           set -euxo pipefail
 
-          # fedora:45 containers do not ship sudo or su by default; the builder
-          # refuses to run as root and uses both sudo and su for the build.
-          dnf -y install sudo util-linux
+          # fedora:45 containers do not ship sudo, su or make by default; the
+          # builder refuses to run as root and needs all three before bootstrap.
+          dnf -y install sudo util-linux make
 
           if ! id builder >/dev/null 2>&1; then
             useradd -m -u 1001 builder
