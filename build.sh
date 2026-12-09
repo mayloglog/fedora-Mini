@@ -469,11 +469,49 @@ function squashfs_args_if_supported() {
     print_ok "SquashFS compression: ${SQUASHFS_COMPRESSION:-xz}"
 }
 
+# Lorax's grub2 templates hard-code `set default="1"`, i.e. the second entry
+# "Test this media & start ...". That makes every default boot run checkisomd5.
+# On hybrid ISO/GPT images (especially when attached as a disk in VirtualBox)
+# dracut can check a partition instead of the whole image and report a false
+# FAIL. Copy the installed templates and select the normal boot entry instead;
+# the media-test entry stays available in the menu for manual use.
+LORAX_TEMPLATE_DIR="$SCRIPT_DIR/lorax-templates"
+function prepare_lorax_templates() {
+    local system_templates cfg
+    local -a candidates=(/usr/share/lorax/templates.d/*)
+    local patched=0
+
+    if (( ${#candidates[@]} > 0 )) && [[ -d "${candidates[0]}" ]]; then
+        system_templates="${candidates[0]}"
+    else
+        system_templates="/usr/share/lorax"
+    fi
+    [[ -d "$system_templates" ]] || {
+        print_error "Lorax templates not found; cannot customize the boot menu"
+        return 1
+    }
+
+    print_ok "Preparing lorax templates with the normal boot entry as default..."
+    rm -rf "$LORAX_TEMPLATE_DIR"
+    mkdir -p "$LORAX_TEMPLATE_DIR"
+    cp -R "$system_templates/." "$LORAX_TEMPLATE_DIR/"
+
+    while IFS= read -r -d '' cfg; do
+        if grep -q '^set default="1"' "$cfg"; then
+            sed -i 's/^set default="1"$/set default="0"/' "$cfg"
+            patched=$((patched + 1))
+        fi
+    done < <(find "$LORAX_TEMPLATE_DIR/config_files" -type f -name 'grub2-*.cfg' -print0 2>/dev/null)
+    (( patched > 0 )) || print_warn "No grub2 default entry was patched; media check may still be first"
+    judge "Prepare lorax templates"
+}
+
 function build_iso() {
     local iso_name="$TARGET_BUSINESS_NAME-$TARGET_BUILD_VERSION-$BUILD_DATE-$TARGET_ARCH.iso"
     local produced=""
 
     print_ok "Building Fedora Live ISO with livemedia-creator..."
+    prepare_lorax_templates
     squashfs_args_if_supported
 
     # --resultdir must NOT exist before lmc runs; lmc creates it. Remove any
@@ -488,6 +526,7 @@ function build_iso() {
         --releasever "$TARGET_FEDORA_VERSION" \
         --volid "$LIVE_MEDIA_LABEL" \
         --resultdir "$LMC_RESULT" \
+        --lorax-templates "$LORAX_TEMPLATE_DIR" \
         --iso-only \
         --iso-name "$iso_name" \
         "${SQUASHFS_ARGS[@]}"

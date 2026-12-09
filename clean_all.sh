@@ -37,6 +37,7 @@ function clean_all() {
     sudo rm -rf "$SCRIPT_DIR/new_building_os" || true
     sudo rm -rf "$SCRIPT_DIR/image" || true
     sudo rm -rf "$SCRIPT_DIR/fsimg" || true
+    rm -rf "$SCRIPT_DIR/lorax-templates" || true
     rm -f "$SCRIPT_DIR"/*.iso || true
 }
 
