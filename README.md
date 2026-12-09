@@ -72,6 +72,7 @@ Most settings can also be provided as environment variables, which is how CI bui
 - mods/ — numbered customization scripts run inside the rootfs, plus install_all_mods.sh.
 - keys/ — place custom repository keys here.
 - test/ — end-to-end test scripts, e.g. test/test-xfce-build.sh (chroot → XFCE → make iso).
+- docs/xfce-customization.md — pitfalls and notes for installing XFCE on the minimal rootfs.
 - .github/workflows/build-iso.yml — automated ISO build on GitHub Actions.
 - .github/workflows/test-xfce.yml — runs the XFCE test and uploads the test ISO as an artifact.
 
@@ -155,6 +156,7 @@ Live 控制台账号为 `root` 和 `fedora`，**密码为空**（在 `Password:`
 - mods/ — 在 rootfs 内按顺序执行的定制脚本，以及 install_all_mods.sh。
 - keys/ — 存放自定义仓库密钥。
 - test/ — 端到端测试脚本，例如 test/test-xfce-build.sh（chroot → XFCE → make iso）。
+- docs/xfce-customization.md — 在最小 rootfs 上安装 XFCE 的踩坑与注意事项。
 - .github/workflows/build-iso.yml — GitHub Actions 自动构建。
 - .github/workflows/test-xfce.yml — 执行 XFCE 测试并把测试 ISO 作为构建产物输出。
 

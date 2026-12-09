@@ -73,21 +73,45 @@ set -e
 # dbus-launch, which lives in dbus-x11. With install_weak_deps=False the
 # group pull-in does not bring dbus-x11/dbus-daemon, so install them
 # explicitly or the desktop shows "Unable to contact settings server".
+# polkit + xfce-polkit provide the D-Bus PolicyKit daemon and the XFCE
+# authentication agent; without polkitd, xfce-polkit pops an error dialog
+# on every login ("XFCE PolicyKit Agent", register authentication agent
+# failed). Add the two system information viewers as requested.
 dnf -y install --setopt=install_weak_deps=False \
     @^xfce-desktop lightdm xorg-x11-server-Xorg \
-    dbus-x11 dbus-daemon dbus-tools \
+    dbus-x11 dbus-daemon dbus-tools polkit xfce-polkit \
+    xfce4-taskmanager hardinfo2 \
     || dnf -y install --setopt=install_weak_deps=False \
         xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings \
         thunar xfce4-terminal xfce4-appfinder \
         lightdm xorg-x11-server-Xorg \
-        dbus-x11 dbus-daemon dbus-tools
+        dbus-x11 dbus-daemon dbus-tools polkit xfce-polkit \
+        xfce4-taskmanager hardinfo2
 
 # dnf --installroot does not apply systemd presets, so the D-Bus system
 # socket and per-user session units stay disabled and desktop services
-# cannot connect to the bus. Enable them for both scopes.
-systemctl enable dbus.socket dbus-daemon.service >/dev/null 2>&1 || true
+# cannot connect to the bus. Enable them for both scopes, and enable
+# polkit.service so the PolicyKit agent can register with polkitd.
+systemctl enable dbus.socket dbus-daemon.service polkit.service >/dev/null 2>&1 || true
 systemctl --global enable dbus.socket dbus-daemon.service >/dev/null 2>&1 || true
 command -v dbus-launch >/dev/null
+command -v xfce-polkit >/dev/null || test -x /usr/libexec/xfce-polkit
+command -v hardinfo2 >/dev/null
+
+# ---------- autologin ----------
+# lightdm reads drop-ins from /etc/lightdm/lightdm.conf.d. timeout=0 skips
+# the countdown and logs in `fedora` immediately (the account has an empty
+# password, configured by mods/03-live-account-mod). Some releases check
+# membership of the `autologin` group before allowing passwordless login.
+groupadd -f autologin
+id fedora >/dev/null 2>&1 && usermod -aG autologin fedora || true
+mkdir -p /etc/lightdm/lightdm.conf.d
+cat > /etc/lightdm/lightdm.conf.d/50-autologin.conf <<'EOF'
+[Seat:*]
+autologin-user=fedora
+autologin-user-timeout=0
+EOF
+systemctl enable lightdm.service >/dev/null 2>&1 || true
 
 # Simplified Chinese language support. langpacks-zh_CN is a metapackage that
 # pulls in glibc-langpack-zh and application translations through weak
