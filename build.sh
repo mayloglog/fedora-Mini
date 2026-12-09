@@ -183,9 +183,11 @@ function bootstrap_rootfs() {
         print_ok "Restored cached .rpm files into the root"
     fi
 
+    # util-linux supplies mount for mount_chroot_fs before any mod runs;
+    # systemd supplies systemd-machine-id-setup used by mod 04.
     local -a base_pkgs=(
         fedora-release fedora-repos fedora-gpg-keys dnf rpm
-        ca-certificates curl wget
+        systemd util-linux ca-certificates curl wget
     )
     if ! sudo dnf --installroot="$root" \
         --releasever="$TARGET_FEDORA_VERSION" \

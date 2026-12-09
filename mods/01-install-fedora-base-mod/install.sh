@@ -31,5 +31,6 @@ dnf install -y --setopt=install_weak_deps=False \
     findutils \
     grep \
     sed \
-    gawk
+    gawk \
+    util-linux
 judge "Install minimal Fedora base"
