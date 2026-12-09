@@ -52,6 +52,7 @@ openssh-server
 # grub2-pc-modules) lmc fails with "cannot open .../i386-pc/moddep.lst".
 grub2-pc
 grub2-efi-x64
+grub2-efi-x64-modules
 shim-x64
 %end
 

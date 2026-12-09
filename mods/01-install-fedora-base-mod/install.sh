@@ -20,10 +20,10 @@ print_ok "Installing the minimal Fedora base and Live boot essentials..."
 # the same requirement; include it here as well so both boot paths work.
 case "${TARGET_ARCH:-x86_64}" in
     x86_64)
-        bootloader_pkgs=(grub2-pc grub2-efi-x64 shim-x64)
+        bootloader_pkgs=(grub2-pc grub2-efi-x64 grub2-efi-x64-modules shim-x64)
         ;;
     aarch64)
-        bootloader_pkgs=(grub2-efi-aa64 shim-aa64)
+        bootloader_pkgs=(grub2-efi-aa64 grub2-efi-aa64-modules shim-aa64)
         ;;
     *)
         bootloader_pkgs=()
