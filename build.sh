@@ -129,14 +129,14 @@ name=Fedora \$releasever - \$basearch
 metalink=${mirror%/}/metalink?repo=fedora-\$releasever&arch=\$basearch
 enabled=1
 gpgcheck=1
-gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-\$releasever-primary
+gpgkey=file:///usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-\$releasever-primary
 
 [updates]
 name=Fedora \$releasever - \$basearch - Updates
 metalink=${mirror%/}/metalink?repo=updates-released-f\$releasever&arch=\$basearch
 enabled=1
 gpgcheck=1
-gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-\$releasever-primary
+gpgkey=file:///usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-\$releasever-primary
 EOF
 
     if [[ -n "${CUSTOM_DNF_REPO:-}" ]]; then
@@ -186,7 +186,7 @@ function bootstrap_rootfs() {
     # util-linux supplies mount for mount_chroot_fs before any mod runs;
     # systemd supplies systemd-machine-id-setup used by mod 04.
     local -a base_pkgs=(
-        fedora-release fedora-repos fedora-gpg-keys dnf rpm
+        fedora-release fedora-repos fedora-gpg-keys distribution-gpg-keys dnf rpm
         systemd util-linux ca-certificates curl wget2-wget
     )
     if ! sudo dnf --installroot="$root" \
@@ -199,6 +199,14 @@ function bootstrap_rootfs() {
             --setopt=install_weak_deps=False --nogpgcheck -y \
             install "${base_pkgs[@]}"
     fi
+
+    # Newer Fedora repos point gpgkey at /usr/share/distribution-gpg-keys, but
+    # some tooling still looks in /etc/pki/rpm-gpg. Provide a compatibility
+    # symlink so both paths resolve for the target release.
+    sudo mkdir -p "$root/etc/pki/rpm-gpg"
+    sudo ln -sf \
+        "/usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-$TARGET_FEDORA_VERSION-primary" \
+        "$root/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$TARGET_FEDORA_VERSION-primary"
     judge "Bootstrap Fedora rootfs"
 }
 

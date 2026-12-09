@@ -15,6 +15,8 @@ print_ok "Installing the minimal Fedora base and Live boot essentials..."
 dnf install -y --setopt=install_weak_deps=False \
     fedora-release \
     fedora-repos \
+    fedora-gpg-keys \
+    distribution-gpg-keys \
     kernel-core \
     kernel-modules \
     dracut \

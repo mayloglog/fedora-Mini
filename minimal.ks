@@ -20,6 +20,8 @@ autopart --type=plain
 %packages --nocore --instLangs=en_US
 fedora-release
 fedora-repos
+fedora-gpg-keys
+distribution-gpg-keys
 kernel-core
 kernel-modules
 dracut
