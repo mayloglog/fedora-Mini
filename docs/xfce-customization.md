@@ -51,6 +51,8 @@ test -s /etc/pam.d/system-auth
 
 退出 chroot 后在宿主机执行 `make iso`，生成的 ISO 即可直接进中文桌面。各步骤的原因和故障症状见下文。
 
+肉桂（Cinnamon）桌面的完整安装流程已拆到 `docs/cinnamon-customization.md`，本文专注 XFCE 最小化安装。
+
 ## 1. 为什么这些坑会出现
 
 工程用 `dnf --installroot` 直接构建 rootfs，`livemedia-creator --fs-image` 跳过 Anaconda 安装阶段。因此 Anaconda/kickstart 负责的事情全都不会发生：

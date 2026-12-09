@@ -73,6 +73,7 @@ Most settings can also be provided as environment variables, which is how CI bui
 - keys/ — place custom repository keys here.
 - test/ — end-to-end test scripts, e.g. test/test-xfce-build.sh (chroot → XFCE → make iso).
 - docs/xfce-customization.md — pitfalls and notes for installing XFCE on the minimal rootfs.
+- docs/cinnamon-customization.md — full Cinnamon desktop install flow and notes.
 - .github/workflows/build-iso.yml — automated ISO build on GitHub Actions.
 - .github/workflows/test-xfce.yml — runs the XFCE test and uploads the test ISO as an artifact.
 
@@ -157,6 +158,7 @@ Live 控制台账号为 `root` 和 `fedora`，**密码为空**（在 `Password:`
 - keys/ — 存放自定义仓库密钥。
 - test/ — 端到端测试脚本，例如 test/test-xfce-build.sh（chroot → XFCE → make iso）。
 - docs/xfce-customization.md — 在最小 rootfs 上安装 XFCE 的踩坑与注意事项。
+- docs/cinnamon-customization.md — 完整肉桂桌面的安装流程与注意事项。
 - .github/workflows/build-iso.yml — GitHub Actions 自动构建。
 - .github/workflows/test-xfce.yml — 执行 XFCE 测试并把测试 ISO 作为构建产物输出。
 
