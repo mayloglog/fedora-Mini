@@ -69,12 +69,33 @@ set -e
 # Minimal XFCE group (mandatory packages only), plus a display manager and
 # X server so the resulting ISO can reach a graphical login. Fall back to an
 # explicit core package list if the group is unavailable on this release.
+# XFCE settings (xfce4-settings, xfconfd) starts its session bus via
+# dbus-launch, which lives in dbus-x11. With install_weak_deps=False the
+# group pull-in does not bring dbus-x11/dbus-daemon, so install them
+# explicitly or the desktop shows "Unable to contact settings server".
 dnf -y install --setopt=install_weak_deps=False \
     @^xfce-desktop lightdm xorg-x11-server-Xorg \
+    dbus-x11 dbus-daemon dbus-tools \
     || dnf -y install --setopt=install_weak_deps=False \
         xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings \
         thunar xfce4-terminal xfce4-appfinder \
-        lightdm xorg-x11-server-Xorg
+        lightdm xorg-x11-server-Xorg \
+        dbus-x11 dbus-daemon dbus-tools
+
+# dnf --installroot does not apply systemd presets, so the D-Bus system
+# socket and per-user session units stay disabled and desktop services
+# cannot connect to the bus. Enable them for both scopes.
+systemctl enable dbus.socket dbus-daemon.service >/dev/null 2>&1 || true
+systemctl --global enable dbus.socket dbus-daemon.service >/dev/null 2>&1 || true
+command -v dbus-launch >/dev/null
+
+# Simplified Chinese language support. langpacks-zh_CN is a metapackage that
+# pulls in glibc-langpack-zh and application translations through weak
+# dependencies, so do NOT pass install_weak_deps=False here. Fedora builds the
+# locale when the langpack is installed, so no locale-gen step is needed.
+dnf -y install langpacks-zh_CN
+printf 'LANG=zh_CN.UTF-8\n' > /etc/locale.conf
+
 mkdir -p /var/tmp
 echo ok > /var/tmp/.xfce-iso-test-marker
 EOS
