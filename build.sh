@@ -106,8 +106,10 @@ function cleanup_live_image() {
 
 function prepare_iso_directory() {
     print_ok "Creating output directories..."
-    mkdir -p "$SCRIPT_DIR/image" "$SCRIPT_DIR/dist" \
-        "$SCRIPT_DIR/fsimg" "$LMC_RESULT"
+    # livemedia-creator refuses to start when --resultdir already exists;
+    # it creates that directory itself. Never pre-create it here.
+    mkdir -p "$SCRIPT_DIR/image" "$SCRIPT_DIR/dist" "$SCRIPT_DIR/fsimg"
+    sudo rm -rf "$LMC_RESULT"
     judge "Create output directories"
 }
 
@@ -307,9 +309,17 @@ print_info "lsinitrd -m modules matching dmsquash-live:"
 lsinitrd -m "$initrd" 2>&1 | grep -i 'dmsquash-live' || true
 
 # -m lists dracut modules; the plain listing is kept as an older-version fallback.
+# `set -o pipefail` is active here: grep -q exits early and can give lsinitrd a
+# SIGPIPE, making the whole pipeline fail even though the module was found.
+# Capture the listing first, and use grep without -q so all input is consumed.
 has_live_module() {
-    lsinitrd -m "$initrd" 2>/dev/null | grep -qi 'dmsquash-live' || \
-        lsinitrd "$initrd" 2>/dev/null | grep -qi 'dmsquash-live'
+    local listed
+    listed=$(lsinitrd -m "$initrd" 2>&1 || true)
+    if printf '%s\n' "$listed" | grep -i 'dmsquash-live' >/dev/null; then
+        return 0
+    fi
+    listed=$(lsinitrd "$initrd" 2>&1 || true)
+    printf '%s\n' "$listed" | grep -i 'dmsquash-live' >/dev/null
 }
 
 # Repair rather than merely report: if dmsquash-live is absent, force-add it.
@@ -392,7 +402,10 @@ function build_iso() {
     print_ok "Building Fedora Live ISO with livemedia-creator..."
     squashfs_args_if_supported
 
-    sudo mkdir -p "$LMC_RESULT" "$SCRIPT_DIR/dist"
+    # --resultdir must NOT exist before lmc runs; lmc creates it. Remove any
+    # leftovers from an earlier run (e.g. a CI cache restore) first.
+    sudo rm -rf "$LMC_RESULT"
+    sudo mkdir -p "$SCRIPT_DIR/dist"
     sudo livemedia-creator \
         --make-iso \
         --fs-image "$FSIMG" \
