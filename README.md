@@ -8,7 +8,7 @@ For graphical post-processing of the generated ISO, use the Fedora-enabled Cubic
 
 ## What the ISO contains
 
-- Fedora base packages only (fedora-release, kernel-core, dracut + dracut-config-generic + dracut-live, NetworkManager, core CLI tools).
+- Fedora base packages only (fedora-release, kernel-core, dracut + dracut-config-generic + dracut-live, NetworkManager, core CLI tools, GRUB/UEFI bootloaders: grub2-pc, grub2-efi-x64, shim-x64).
 - No desktop environment, no branding, no language packs beyond en_US.
 - A generic, hardware-agnostic dracut initrd with the Live root modules enabled.
 - Standard Fedora Live layout produced by lorax (LiveOS/squashfs.img, images/pxeboot/, EFI + BIOS bootloaders).
@@ -108,7 +108,7 @@ The minimal.ks kickstart is still required: even though the Anaconda install sta
 
 ## ISO 内容
 
-- 仅 Fedora 基础包（fedora-release、kernel-core、dracut + dracut-config-generic + dracut-live、NetworkManager、核心命令行工具）。
+- 仅 Fedora 基础包（fedora-release、kernel-core、dracut + dracut-config-generic + dracut-live、NetworkManager、核心命令行工具、GRUB/UEFI 引导程序：grub2-pc、grub2-efi-x64、shim-x64）。
 - 无桌面环境、无品牌元素、除 en_US 外无语言包。
 - 通用、与硬件无关的 dracut initrd，启用 Live 根文件系统模块。
 - 由 lorax 生成的标准 Fedora Live 布局（LiveOS/squashfs.img、images/pxeboot/、EFI + BIOS 引导程序）。

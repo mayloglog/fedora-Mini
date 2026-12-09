@@ -46,6 +46,13 @@ sed
 gawk
 util-linux
 openssh-server
+# BIOS + UEFI boot loaders. lorax's x86.tmpl builds the Eltorito image with
+# `grub2-mkimage -d <imgutils>/usr/lib/grub/i386-pc`, and imgutils copies that
+# directory out of the rootfs. Without grub2-pc (which pulls in
+# grub2-pc-modules) lmc fails with "cannot open .../i386-pc/moddep.lst".
+grub2-pc
+grub2-efi-x64
+shim-x64
 %end
 
 %post
