@@ -27,7 +27,7 @@ dracut-config-generic
 dracut-live
 glibc-langpack-en
 lvm2
-iproute2
+iproute
 NetworkManager
 ca-certificates
 gnupg2

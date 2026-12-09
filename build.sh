@@ -222,7 +222,15 @@ function apply_mods() {
     print_warn "============================================"
     print_warn "   The following will run in chroot ENV!"
     print_warn "============================================"
-    sudo chroot "$LIVE_ROOT" /usr/bin/env /root/mods/install_all_mods.sh -
+    # sudo chroot drops the caller's environment; pass the resolved build
+    # variables explicitly so the copied args.sh does not fall back to its
+    # built-in defaults (e.g. 43 instead of the CI-selected release).
+    sudo chroot "$LIVE_ROOT" /usr/bin/env \
+        TARGET_FEDORA_VERSION="$TARGET_FEDORA_VERSION" \
+        TARGET_NAME="$TARGET_NAME" \
+        TARGET_BUSINESS_NAME="$TARGET_BUSINESS_NAME" \
+        TARGET_BUILD_VERSION="$TARGET_BUILD_VERSION" \
+        /root/mods/install_all_mods.sh -
     print_warn "============================================"
     print_warn "   chroot ENV execution completed!"
     print_warn "============================================"

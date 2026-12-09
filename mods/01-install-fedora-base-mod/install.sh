@@ -21,7 +21,7 @@ dnf install -y --setopt=install_weak_deps=False \
     dracut-config-generic \
     dracut-live \
     lvm2 \
-    iproute2 \
+    iproute \
     NetworkManager \
     ca-certificates \
     gnupg2 \
