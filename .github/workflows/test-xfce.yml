@@ -87,8 +87,13 @@ jobs:
           #!/bin/bash
           set -euxo pipefail
 
-          # fedora:45 containers do not ship sudo, su or make by default.
-          dnf -y install sudo util-linux make
+          # fedora:45 containers ship neither sudo/su/make nor the host-side
+          # ISO toolchain. Keep this list in sync with DEPS in the makefile:
+          # `make iso` does not run the `bootstrap` target that installs them.
+          dnf -y install \
+            sudo util-linux make \
+            dnf lorax dracut squashfs-tools xorriso mtools dosfstools \
+            e2fsprogs isomd5sum rpm gnupg2 curl wget2-wget whiptail
 
           if ! id builder >/dev/null 2>&1; then
             useradd -m -u 1001 builder
