@@ -496,20 +496,23 @@ function prepare_lorax_templates() {
     mkdir -p "$LORAX_TEMPLATE_DIR"
     cp -R "$system_templates/." "$LORAX_TEMPLATE_DIR/"
 
+    # rd.live.check appears in several boot configs (grub2-*.cfg,
+    # isolinux.cfg, possibly other templates), so scan every text file in the
+    # copied template tree, not just the GRUB configs.
     while IFS= read -r -d '' cfg; do
-        if grep -q '^set default="1"' "$cfg"; then
+        if [[ "$cfg" == */grub2-*.cfg ]] && grep -q '^set default="1"' "$cfg"; then
             sed -i 's/^set default="1"$/set default="0"/' "$cfg"
             patched=$((patched + 1))
         fi
-        if grep -q 'rd.live.check' "$cfg"; then
+        if grep -Iq 'rd.live.check' "$cfg"; then
             sed -i 's/[[:space:]]*rd\.live\.check//g' "$cfg"
             stripped=$((stripped + 1))
         fi
-    done < <(find "$LORAX_TEMPLATE_DIR/config_files" -type f -name 'grub2-*.cfg' -print0 2>/dev/null)
+    done < <(find "$LORAX_TEMPLATE_DIR" -type f -print0 2>/dev/null)
     (( patched > 0 )) || print_warn "No grub2 default entry was patched"
-    (( stripped > 0 )) || print_warn "No rd.live.check argument was stripped from grub2 templates"
-    if grep -Rqs 'rd.live.check' "$LORAX_TEMPLATE_DIR/config_files"; then
-        print_error "rd.live.check is still present in the generated grub2 templates"
+    (( stripped > 0 )) || print_warn "No rd.live.check argument was stripped from lorax templates"
+    if grep -I -Rqs 'rd.live.check' "$LORAX_TEMPLATE_DIR"; then
+        print_error "rd.live.check is still present in the generated lorax templates"
         return 1
     fi
     judge "Prepare lorax templates"
