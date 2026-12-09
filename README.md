@@ -69,7 +69,7 @@ All settings live in args.sh. make customize and make menuconfig edit this file 
 - CUSTOM_DNF_REPO / CUSTOM_DNF_KEY_URL / CUSTOM_DNF_KEY_FILE / CUSTOM_DNF_REPO_PATH — optional signed repository added to the rootfs; its key is imported with rpm --import.
 - KEEP_DOWNLOADED_RPMS — keep downloaded .rpm files between builds (default 1, recommended). The cache directory is bind-mounted into the chroot so downloads land there directly and survive an interrupted build.
 - DNF_CACHE_DIR — persistent RPM cache directory (default dnf-cache/).
-- SQUASHFS_COMPRESSION — xz (default), zstd, gzip, lzo or lz4. Passed to lorax via --squashfs_args when the installed version supports it; otherwise lorax's own default is used.
+- SQUASHFS_COMPRESSION — xz (default), zstd, gzip, lzo or lz4. Passed to livemedia-creator via --compression (with an xz/zstd tuning argument through --compress-arg). xz is passed explicitly by default.
 
 Most of these values can also be set as environment variables; the CI workflow uses this to build Fedora 45 without editing args.sh.
 
@@ -169,7 +169,7 @@ make iso           # 把定制后的 rootfs 重新打包为 dist/*.iso
 - CUSTOM_DNF_REPO / CUSTOM_DNF_KEY_URL / CUSTOM_DNF_KEY_FILE / CUSTOM_DNF_REPO_PATH —— 可选的签名仓库，添加到 rootfs；其 key 通过 rpm --import 导入。
 - KEEP_DOWNLOADED_RPMS —— 在多次构建间保留下载的 .rpm（默认 1，推荐）。缓存目录通过 bind mount 挂进 chroot，下载直接落入其中，中断的构建可续跑。
 - DNF_CACHE_DIR —— 持久化 RPM 缓存目录（默认 dnf-cache/）。
-- SQUASHFS_COMPRESSION —— xz（默认）、zstd、gzip、lzo 或 lz4。当安装的 lorax 支持时通过 --squashfs_args 传入，否则使用 lorax 自身默认值。
+- SQUASHFS_COMPRESSION —— xz（默认）、zstd、gzip、lzo 或 lz4。通过 livemedia-creator 的 --compression 传入（xz/zstd 的调参通过 --compress-arg）；默认显式传入 xz。
 
 这些配置大多也可以用环境变量覆盖，CI 工作流就是通过这种方式在不修改 args.sh 的情况下构建 Fedora 45。
 

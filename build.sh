@@ -287,6 +287,34 @@ if [[ -z "$kernel_version" ]]; then
     exit 1
 fi
 
+# dnf --installroot does not run kernel-install's %post, so /boot/vmlinuz-*
+# is never created. lorax's findkernels only scans /boot for files named
+# vmlinuz-<version>.<arch>; without one it fails with "No kernels found,
+# cannot rebuild_initrds". Recreate it from the copy shipped inside
+# /lib/modules/<kver>/vmlinuz, using the exact name lorax expects.
+mkdir -p /boot
+if [[ ! -e "/boot/vmlinuz-$kernel_version" ]]; then
+    vmlinuz_src=""
+    for candidate in \
+        "/lib/modules/$kernel_version/vmlinuz" \
+        "/usr/lib/modules/$kernel_version/vmlinuz" \
+        "/lib/modules/$kernel_version/kernel/vmlinuz"; do
+        if [[ -f "$candidate" ]]; then
+            vmlinuz_src="$candidate"
+            break
+        fi
+    done
+    if [[ -n "$vmlinuz_src" ]]; then
+        cp -f "$vmlinuz_src" "/boot/vmlinuz-$kernel_version"
+        print_ok "Created /boot/vmlinuz-$kernel_version from $vmlinuz_src"
+    else
+        print_error "No vmlinuz found for $kernel_version; lorax findkernels will fail"
+        print_info "vmlinuz files present in rootfs:"
+        find / -xdev -name 'vmlinuz*' -print 2>/dev/null | head -20 || true
+        exit 1
+    fi
+fi
+
 mkdir -p /etc/dracut.conf.d
 cat > /etc/dracut.conf.d/99-fedora-live.conf <<'CONF'
 hostonly="no"
@@ -376,23 +404,26 @@ function pack_rootfs_to_fsimage() {
 }
 
 function squashfs_args_if_supported() {
-    # lorax exposes --squashfs_args on recent releases. Skip it silently on
-    # older versions so the build still works with lorax's own default.
+    # lorax controls squashfs compression with --compression (+ optional
+    # --compress-arg), NOT --squashfs_args. Its own default is already xz,
+    # but pass it explicitly so SQUASHFS_COMPRESSION always takes effect and
+    # the log no longer claims we are silently using a default.
     SQUASHFS_ARGS=()
     if ! command -v livemedia-creator >/dev/null 2>&1; then
         return 0
     fi
-    if ! livemedia-creator --help 2>&1 | grep -q -- '--squashfs_args'; then
-        print_warn "This lorax has no --squashfs_args; using its default compression."
+    if ! livemedia-creator --help 2>&1 | grep -q -- '--compression'; then
+        print_warn "This lorax has no --compression option; using its default (xz)."
         return 0
     fi
     case "${SQUASHFS_COMPRESSION:-xz}" in
-        zstd)  SQUASHFS_ARGS=(--squashfs_args "-comp zstd -Xcompression-level 19") ;;
-        gzip)  SQUASHFS_ARGS=(--squashfs_args "-comp gzip -Xcompression-level 9") ;;
-        lzo)   SQUASHFS_ARGS=(--squashfs_args "-comp lzo") ;;
-        lz4)   SQUASHFS_ARGS=(--squashfs_args "-comp lz4") ;;
-        xz|*)  SQUASHFS_ARGS=(--squashfs_args "-comp xz -Xdict-size 100%") ;;
+        zstd)  SQUASHFS_ARGS=(--compression zstd --compress-arg "-Xcompression-level 19") ;;
+        gzip)  SQUASHFS_ARGS=(--compression gzip --compress-arg "-Xcompression-level 9") ;;
+        lzo)   SQUASHFS_ARGS=(--compression lzo) ;;
+        lz4)   SQUASHFS_ARGS=(--compression lz4) ;;
+        xz|*)  SQUASHFS_ARGS=(--compression xz --compress-arg "-Xdict-size 100%") ;;
     esac
+    print_ok "SquashFS compression: ${SQUASHFS_COMPRESSION:-xz}"
 }
 
 function build_iso() {
