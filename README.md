@@ -1,23 +1,25 @@
 # Fedora Mini — minimal Fedora Live base builder
 
-A small, script-driven builder that produces a **minimal Fedora Live ISO** intended as a clean base for further customization (for example with a Fedora-enabled Cubic). It uses the Fedora-native toolchain: `dnf --installroot` for the root filesystem and `lorax` / `livemedia-creator` for the bootable ISO, with a `dracut`-generated Live initrd carrying `dmsquash-live`.
+A small, script-driven builder that produces a **minimal Fedora Live ISO** intended as a clean base for further customization (for example with a Fedora-enabled Cubic). It uses the Fedora-native toolchain: dnf --installroot for the root filesystem and lorax / livemedia-creator for the bootable ISO, with a dracut-generated Live initrd carrying dmsquash-live.
 
 This project is derived from AnduinOS-2, reworked from the Ubuntu/casper stack to the Fedora/dracut/lorax stack.
 
+For graphical post-processing of the generated ISO, use the Fedora-enabled Cubic fork: https://github.com/mayloglog/cubic_fedora
+
 ## What the ISO contains
 
-- Fedora base packages only (`fedora-release`, `kernel-core`, `dracut` + `dracut-config-generic` + `dracut-live`, NetworkManager, core CLI tools).
+- Fedora base packages only (fedora-release, kernel-core, dracut + dracut-config-generic + dracut-live, NetworkManager, core CLI tools).
 - No desktop environment, no branding, no language packs beyond en_US.
 - A generic, hardware-agnostic dracut initrd with the Live root modules enabled.
-- Standard Fedora Live layout produced by lorax (`LiveOS/squashfs.img`, `images/pxeboot/`, EFI + BIOS bootloaders).
+- Standard Fedora Live layout produced by lorax (LiveOS/squashfs.img, images/pxeboot/, EFI + BIOS bootloaders).
 
 It is a starting point, not a finished desktop. Add your desktop and packages by hand in the chroot, or in Cubic afterwards.
 
 ## Requirements
 
-- A **Fedora** host (the builder checks `ID=fedora` in `/etc/os-release` and refuses other distributions).
-- Run as a normal user with `sudo` (never as root directly).
-- Host packages (installed automatically by `make bootstrap` if missing): dnf, lorax, dracut, squashfs-tools, xorriso, mtools, dosfstools, e2fsprogs, isomd5sum, rpm, gnupg2, curl, wget, util-linux, whiptail.
+- A **Fedora** host (the builder checks ID=fedora in /etc/os-release and refuses other distributions).
+- Run as a normal user with sudo (never as root directly).
+- Host packages (installed automatically by make bootstrap if missing): dnf, lorax, dracut, squashfs-tools, xorriso, mtools, dosfstools, e2fsprogs, isomd5sum, rpm, gnupg2, curl, wget, util-linux, whiptail.
 - Network access to the Fedora mirrors (or to your configured custom repo).
 
 ## Quick start
@@ -29,7 +31,15 @@ make menuconfig    # optional: fine-grained editing of args.sh (TUI)
 make               # full build: rootfs + ISO, written to dist/
 ```
 
-Then boot the ISO from `dist/` to verify it, or open it in Cubic to customize.
+Or build the rootfs first and customize it interactively before packing:
+
+```
+make chroot        # create the rootfs from scratch if needed, then enter chroot
+# install a desktop, adjust configs, type exit to leave the chroot
+make iso           # repack the customized rootfs into dist/*.iso
+```
+
+Then boot the ISO from dist/ to verify it, or open it in Cubic to customize.
 
 ## Workflows
 
@@ -39,11 +49,11 @@ There are three entry points with deliberately different behaviour:
 - make chroot — customization only. If no rootfs exists yet, it builds the rootfs first, then drops you into an interactive chroot. It does NOT rebuild the initrd, does NOT compress a squashfs, and does NOT produce an ISO. All changes stay in new_building_os/.
 - make iso — packing only. Takes the (possibly hand-modified) rootfs, regenerates the dracut initrd from that FINAL rootfs, packs it into a filesystem image, and produces the ISO via livemedia-creator. This is the only path that writes a squashfs/ISO after a chroot session.
 
-The intended loop is: make (once) → make chroot (install a desktop, tweak config, exit) → make iso (repack). Because the initrd is regenerated from the final rootfs every time, there is no stale-initrd problem even if a desktop install rebuilt dracut with host-only settings.
+The intended loop is: make chroot (creates the rootfs from scratch if none exists; install a desktop, tweak config, exit) → make iso (repack). Alternatively, run make once to create a complete minimal ISO. Because the initrd is regenerated from the final rootfs every time, there is no stale-initrd problem even if a desktop install rebuilt dracut with host-only settings.
 
 ## Configuration (args.sh)
 
-All settings live in args.sh. `make customize` and `make menuconfig` edit this file through a terminal UI; manual editing also works.
+All settings live in args.sh. make customize and make menuconfig edit this file through a terminal UI; manual editing also works.
 
 - TARGET_FEDORA_VERSION — Fedora release number to build (e.g. 43) or rawhide. The host may run a different release when ALLOW_CROSS_VERSION_BUILD=1.
 - ALLOW_CROSS_VERSION_BUILD — allow host release != target release (default 1; dnf --installroot handles cross-release roots well).
@@ -88,6 +98,8 @@ The minimal.ks kickstart records the base package set and can be used directly w
 
 本项目派生自 AnduinOS-2，已从 Ubuntu/casper 技术栈改造为 Fedora/dracut/lorax 技术栈。
 
+图形化后处理请使用支持 Fedora 的 Cubic 分支：https://github.com/mayloglog/cubic_fedora
+
 ## ISO 内容
 
 - 仅 Fedora 基础包（fedora-release、kernel-core、dracut + dracut-config-generic + dracut-live、NetworkManager、核心命令行工具）。
@@ -113,6 +125,14 @@ make menuconfig    # 可选：细粒度编辑 args.sh（TUI）
 make               # 完整构建：rootfs + ISO，输出到 dist/
 ```
 
+或者先构建 rootfs 并进入 chroot 定制，之后再打包：
+
+```
+make chroot        # 若尚无 rootfs 则从零构建，然后进入 chroot
+# 在 chroot 中安装桌面、调整配置，完成后输入 exit 退出
+make iso           # 把定制后的 rootfs 重新打包为 dist/*.iso
+```
+
 从 dist/ 启动 ISO 验证，或用 Cubic 打开继续定制。
 
 ## 工作流
@@ -123,7 +143,7 @@ make               # 完整构建：rootfs + ISO，输出到 dist/
 - make chroot —— 仅定制。若尚无 rootfs，会先构建 rootfs，然后进入交互式 chroot。它不会重建 initrd、不会压缩 squashfs、也不会生成 ISO。所有改动保留在 new_building_os/ 中。
 - make iso —— 仅打包。拿到（可能已手工修改的）rootfs，从最终 rootfs 重新生成 dracut initrd，打包成文件系统镜像，再通过 livemedia-creator 生成 ISO。这是 chroot 会话之后唯一会写入 squashfs/ISO 的路径。
 
-推荐流程：make（一次）→ make chroot（装桌面、改配置、退出）→ make iso（重新打包）。由于每次都从最终 rootfs 重新生成 initrd，即使桌面安装把 dracut 重建为 host-only，也不会出现 initrd 过期的问题。
+推荐流程：make chroot（若尚无 rootfs 则从零构建；装桌面、改配置、退出）→ make iso（重新打包）。也可以直接执行 make 一次性生成完整的最小化 ISO。由于每次都从最终 rootfs 重新生成 initrd，即使桌面安装把 dracut 重建为 host-only，也不会出现 initrd 过期的问题。
 
 ## 配置（args.sh）
 
