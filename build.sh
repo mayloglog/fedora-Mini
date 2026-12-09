@@ -512,6 +512,10 @@ function prepare_lorax_templates() {
         # and rename the old media-test entry now that it no longer tests.
         if [[ "$cfg" == */grub2-*.cfg || "$cfg" == */isolinux.cfg ]]; then
             sed -i -E 's/[[:space:]]+(quiet|rhgb)\b//g' "$cfg"
+            # No auditd in the minimal payload: the kernel prints audit
+            # successes to the console instead. Disable audit logging and
+            # keep only warnings/errors from printk; systemd status still shows.
+            sed -i -E '/^[[:space:]]*(linux|append)[[:space:]]/ s/$/ audit=0 loglevel=4/' "$cfg"
             sed -i "s/menuentry 'Test this media & \(.*\)'/menuentry '\1 (no media check)'/" "$cfg"
         fi
     done < <(find "$LORAX_TEMPLATE_DIR" -type f -print0 2>/dev/null)

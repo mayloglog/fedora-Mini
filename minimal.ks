@@ -58,7 +58,7 @@ shim-x64
 %end
 
 %post
-# The Live user is created by dracut/anaconda at boot time; no image-specific
-# identity is baked into the rootfs here.
+# Console accounts are created by mods/03-live-account-mod. This kickstart is
+# only read by lmc in --fs-image mode, so the rootpw above is not applied.
 systemctl enable NetworkManager.service || true
 %end

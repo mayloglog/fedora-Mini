@@ -33,6 +33,8 @@ make iso           # repack the customized rootfs into dist/*.iso
 
 The recommended workflow is make chroot → customize your system freely → make iso. Running make once produces a complete minimal ISO in a single step. Boot the ISO from dist/ to verify it, or open it with Cubic-fedora to continue customizing.
 
+Live console accounts are `root` / `root` and `fedora` / `fedora` (created by `mods/03-live-account-mod`).
+
 ## Caching and cleanup
 
 - RPMs downloaded in chroot go straight into a persistent cache via bind mount and are unmounted before packing, so host cache files never enter the squashfs. This avoids re-downloading RPM packages when the network is unstable.
@@ -113,6 +115,8 @@ make iso           # 把定制后的 rootfs 重新打包为 dist/*.iso
 ```
 
 推荐流程是 make chroot →自由定制你的系统→ make iso；直接执行 make 则可一步生成完整的最小化 ISO。从 dist/ 启动 ISO 验证，或用 Cubic-fedora 打开继续定制。
+
+Live 控制台账号为 `root` / `root` 和 `fedora` / `fedora`（由 `mods/03-live-account-mod` 创建）。
 
 ## 缓存与清理
 
