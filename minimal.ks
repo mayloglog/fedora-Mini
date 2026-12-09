@@ -53,6 +53,7 @@ openssh-server
 grub2-pc
 grub2-efi-x64
 grub2-efi-x64-modules
+grub2-efi-x64-cdboot
 shim-x64
 %end
 

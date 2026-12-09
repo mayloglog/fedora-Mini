@@ -16,14 +16,19 @@ print_ok "Installing the minimal Fedora base and Live boot essentials..."
 # livemedia-creator's x86.tmpl calls `grub2-mkimage -d <imgutils>/usr/lib/grub/
 # i386-pc ...` to build the BIOS Eltorito image. imgutils copies those modules
 # out of THIS rootfs, so without grub2-pc (-> grub2-pc-modules) the step fails
-# with "cannot open .../usr/lib/grub/i386-pc/moddep.lst". The UEFI loader has
-# the same requirement; include it here as well so both boot paths work.
+# with "cannot open .../usr/lib/grub/i386-pc/moddep.lst".
+#
+# For UEFI, x86.tmpl only includes efi.tmpl (which creates EFI/BOOT, grafted
+# unconditionally by xorrisofs) when boot/efi/EFI/*/gcd*.efi exists in the
+# rootfs. Fedora 45 ships that signed loader in the separate *-cdboot
+# subpackage, which is NOT pulled in by grub2-efi-x64. Install it explicitly;
+# grub2-efi-x64 itself requires grub2-tools, which provides unicode.pf2.
 case "${TARGET_ARCH:-x86_64}" in
     x86_64)
-        bootloader_pkgs=(grub2-pc grub2-efi-x64 grub2-efi-x64-modules shim-x64)
+        bootloader_pkgs=(grub2-pc grub2-efi-x64 grub2-efi-x64-modules grub2-efi-x64-cdboot shim-x64)
         ;;
     aarch64)
-        bootloader_pkgs=(grub2-efi-aa64 grub2-efi-aa64-modules shim-aa64)
+        bootloader_pkgs=(grub2-efi-aa64 grub2-efi-aa64-modules grub2-efi-aa64-cdboot shim-aa64)
         ;;
     *)
         bootloader_pkgs=()

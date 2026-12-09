@@ -319,68 +319,44 @@ fi
 # grafts into the ISO unconditionally) when it finds gcd*.efi in the rootfs:
 #   x86.tmpl: %if exists("boot/efi/EFI/*/gcdx64.efi"): include efi.tmpl
 #   efi.tmpl: install boot/efi/EFI/*/gcdx64.efi EFI/BOOT/grubx64.efi
-# Fedora 45 no longer ships gcdx64.efi in grub2-efi-x64 (only grubx64.efi,
-# whose prefix is /EFI/fedora). It used to be produced by the package's
-# %posttrans scriptlet, which dnf --installroot never runs. Rebuild it here
-# with prefix /EFI/BOOT so efi.tmpl can populate EFI/BOOT and mkefiboot can
-# create images/efiboot.img. Without this, xorrisofs aborts with
-# "Cannot determine attributes of source file .../EFI/BOOT".
-rebuild_live_gcd_efi() {
-    local grub_format gcd_name moddir
+# Fedora 45 ships that signed loader in the separate grub2-efi-*-cdboot
+# subpackage, which installs it into /boot/efi/EFI/fedora directly. dnf
+# --installroot runs no scriptlets and does not pull in that optional subpackage
+# automatically, so self-heal from the packaged copy if it is missing. Do NOT
+# rebuild it with grub2-mkimage here: the official file is pesign-signed and
+# embeds the full GRUB module set and SBAT metadata.
+ensure_live_gcd_efi() {
+    local gcd_name
     case "$(uname -m)" in
-        x86_64)
-            grub_format=x86_64-efi
-            gcd_name=gcdx64.efi
-            ;;
-        aarch64)
-            grub_format=arm64-efi
-            gcd_name=gcdaa64.efi
-            ;;
+        x86_64) gcd_name=gcdx64.efi ;;
+        aarch64) gcd_name=gcdaa64.efi ;;
         *)
-            print_warn "Unsupported EFI architecture $(uname -m); skipping gcd rebuild"
+            print_warn "Unsupported EFI architecture $(uname -m); skipping gcd check"
             return 0
             ;;
     esac
 
-    moddir="/usr/lib/grub/$grub_format"
-    if [[ ! -d "$moddir" ]]; then
-        print_error "GRUB EFI module directory $moddir is missing; install grub2-efi-*-modules"
-        return 1
-    fi
-
-    local esp_dir=/boot/efi/EFI/fedora
-    mkdir -p "$esp_dir"
-    if [[ -f "$esp_dir/$gcd_name" ]]; then
-        print_ok "$gcd_name already present in $esp_dir"
+    local existing
+    existing=$(find /boot/efi/EFI -name "$gcd_name" -type f -print -quit 2>/dev/null || true)
+    if [[ -n "$existing" ]]; then
+        print_ok "Signed $gcd_name already present: $existing"
         return 0
     fi
 
-    # efi.tmpl copies gcd*.efi to EFI/BOOT/grub*.efi and writes grub.cfg into
-    # the same EFI/BOOT directory, so the embedded GRUB prefix must be /EFI/BOOT.
-    # All modules referenced by lorax's grub2-efi.cfg (insmod + search + linux)
-    # must be embedded here: efi.tmpl copies no .mod files into efiboot.img.
-    # Filter by what actually exists: the aarch64 module set, for example, has
-    # no video_bochs/video_cirrus, and grub2-mkimage aborts on a missing module.
-    local wanted=(part_gpt part_msdos fat iso9660 ext2 normal configfile \
-        search search_label search_fs_uuid search_fs_file linux gzio echo \
-        test true all_video efi_gop efi_uga video_bochs video_cirrus font)
-    local modules=() mod
-    for mod in "${wanted[@]}"; do
-        [[ -f "$moddir/$mod.mod" ]] && modules+=("$mod")
-    done
-    if [[ ${#modules[@]} -eq 0 ]]; then
-        print_error "No usable GRUB EFI modules found in $moddir"
-        return 1
+    local packaged
+    packaged=$(find /usr/lib/efi/grub2 -name "$gcd_name" -type f -print -quit 2>/dev/null || true)
+    if [[ -n "$packaged" ]]; then
+        local esp_dir=/boot/efi/EFI/fedora
+        mkdir -p "$esp_dir"
+        cp -f "$packaged" "$esp_dir/$gcd_name"
+        print_ok "Restored signed $gcd_name from $packaged"
+        return 0
     fi
-    print_ok "Generating $gcd_name (prefix /EFI/BOOT) for lorax..."
-    grub2-mkimage -O "$grub_format" -d "$moddir" \
-        -o "$esp_dir/$gcd_name" -p /EFI/BOOT "${modules[@]}"
-    if [[ ! -f "$esp_dir/$gcd_name" ]]; then
-        print_error "grub2-mkimage did not create $esp_dir/$gcd_name"
-        return 1
-    fi
+
+    print_error "$gcd_name not found; install grub2-efi-*-cdboot in mod 01 / minimal.ks"
+    return 1
 }
-rebuild_live_gcd_efi
+ensure_live_gcd_efi
 
 mkdir -p /etc/dracut.conf.d
 cat > /etc/dracut.conf.d/99-fedora-live.conf <<'CONF'
@@ -714,7 +690,7 @@ function regenerate_iso_mode() {
 # │   │   └── umount + cleanup_live_image
 # │   └── finalize_and_build_iso
 # │       ├── rebuild_dracut_initrd_from_rootfs (recreates /boot/vmlinuz,
-# │       │   regenerates gcd*.efi for lorax EFI/BOOT, self-heals dmsquash-live)
+# │       │   restores signed gcd*.efi for lorax EFI/BOOT, self-heals dmsquash-live)
 # │       ├── pack_rootfs_to_fsimage -> fsimg/rootfs.img (ext4)
 # │       └── build_iso -> livemedia-creator --make-iso --fs-image -> dist/*.iso
 # ├── --chroot -> build rootfs only when missing -> mount -> interactive shell
