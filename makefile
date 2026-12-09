@@ -7,6 +7,8 @@ SHELL         := /usr/bin/env bash
 # needed (unlike the Ubuntu casper flow this project was derived from).
 DEPS := \
   dnf \
+  sudo \
+  util-linux \
   lorax \
   dracut \
   squashfs-tools \

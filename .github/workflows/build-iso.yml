@@ -68,9 +68,9 @@ jobs:
           #!/bin/bash
           set -euxo pipefail
 
-          # fedora:45 containers do not ship sudo by default; the builder
-          # refuses to run as root and uses sudo for chroot/mount operations.
-          dnf -y install sudo
+          # fedora:45 containers do not ship sudo or su by default; the builder
+          # refuses to run as root and uses both sudo and su for the build.
+          dnf -y install sudo util-linux
 
           if ! id builder >/dev/null 2>&1; then
             useradd -m -u 1001 builder
@@ -80,7 +80,7 @@ jobs:
           chown -R builder:builder /workspace
 
           cd /workspace
-          su -p builder -c 'make bootstrap && make'
+          /usr/bin/su -p builder -c 'make bootstrap && make'
           SCRIPT
           chmod +x "$RUNNER_TEMP/fedora-build.sh"
 
