@@ -409,6 +409,7 @@ function build_iso() {
     sudo livemedia-creator \
         --make-iso \
         --fs-image "$FSIMG" \
+        --ks "$SCRIPT_DIR/minimal.ks" \
         --project "$TARGET_BUSINESS_NAME" \
         --releasever "$TARGET_FEDORA_VERSION" \
         --volid "$LIVE_MEDIA_LABEL" \

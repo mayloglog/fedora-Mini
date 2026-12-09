@@ -1,7 +1,8 @@
 # Minimal Fedora Live kickstart
-# Used by livemedia-creator's install stage when BOOTSTRAP_MODE=lmc.
-# It also documents the package set installed by mod 01 in the default
-# dnf --installroot mode. Keep the %packages list in sync with mod 01.
+# The rootfs is built by dnf --installroot, so livemedia-creator's Anaconda
+# install stage is skipped. This kickstart is still REQUIRED by lmc in the
+# --fs-image ISO stage: it reads the / partition size and checks that
+# dracut-live is present. Keep the %packages list in sync with mod 01.
 
 lang en_US.UTF-8
 keyboard us
@@ -13,7 +14,10 @@ selinux --enforcing
 bootloader --location=mbr
 network --bootproto=dhcp
 clearpart --all --initlabel
-autopart --type=plain
+# lmc calculates the runtime size from this / partition even when an existing
+# --fs-image is supplied; autopart has no explicit partitions and fails it.
+# The value is only a size hint for install.img, not a resize of our fs image.
+part / --size=2048
 
 # Do not ship a desktop or branding. This is a Fedora base for later
 # customization; dracut (not casper) generates the Live initrd.

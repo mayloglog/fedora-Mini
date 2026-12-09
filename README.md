@@ -81,7 +81,7 @@ Most of these values can also be set as environment variables; the CI workflow u
 4. Packing: the rootfs is written into an ext4 filesystem image (fsimg/rootfs.img) with slack space for post-chroot growth. livemedia-creator --make-iso --fs-image turns that image into the final bootable ISO with lorax.
 5. Output: the ISO and its .sha256 are written to dist/. An isomd5 checksum is embedded when implantisomd5 is available.
 
-The minimal.ks kickstart records the base package set and can be used directly with livemedia-creator if you prefer the Anaconda install stage, but the default build does not need a boot.iso: it builds the rootfs with dnf and hands the finished filesystem image to lorax.
+The minimal.ks kickstart is still required: even though the Anaconda install stage is skipped, livemedia-creator reads its / partition size and checks for dracut-live while building the ISO. It also documents the base package set installed by mod 01. The default build does not need a boot.iso: it builds the rootfs with dnf and hands the finished filesystem image to lorax.
 
 ## Caching and cleanup
 
@@ -181,7 +181,7 @@ make iso           # 把定制后的 rootfs 重新打包为 dist/*.iso
 4. 打包：rootfs 写入 ext4 文件系统镜像（fsimg/rootfs.img），预留空间供 chroot 后增长。livemedia-creator --make-iso --fs-image 将该镜像转成最终可启动 ISO。
 5. 输出：ISO 及其 .sha256 写入 dist/。implantisomd5 可用时会嵌入 isomd5 校验值。
 
-minimal.ks kickstart 记录了基础包集合，若你偏好 Anaconda install stage，可直接把它交给 livemedia-creator；但默认构建不需要 boot.iso：它用 dnf 构建 rootfs，再把完成的文件系统镜像交给 lorax。
+minimal.ks kickstart 仍然必需：即使跳过 Anaconda install stage，livemedia-creator 在生成 ISO 时仍会读取其中的 / 分区大小并检查 dracut-live。它同时记录 mod 01 安装的基础包集合。默认构建不需要 boot.iso：它用 dnf 构建 rootfs，再把完成的文件系统镜像交给 lorax。
 
 ## 缓存与清理
 
