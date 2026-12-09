@@ -26,7 +26,7 @@ dnf install -y --setopt=install_weak_deps=False \
     ca-certificates \
     gnupg2 \
     curl \
-    wget \
+    wget2-wget \
     procps-ng \
     findutils \
     grep \

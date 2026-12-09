@@ -187,7 +187,7 @@ function bootstrap_rootfs() {
     # systemd supplies systemd-machine-id-setup used by mod 04.
     local -a base_pkgs=(
         fedora-release fedora-repos fedora-gpg-keys dnf rpm
-        systemd util-linux ca-certificates curl wget
+        systemd util-linux ca-certificates curl wget2-wget
     )
     if ! sudo dnf --installroot="$root" \
         --releasever="$TARGET_FEDORA_VERSION" \

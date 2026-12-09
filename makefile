@@ -21,7 +21,7 @@ DEPS := \
   rpm \
   gnupg2 \
   curl \
-  wget \
+  wget2-wget \
   util-linux \
   whiptail
 

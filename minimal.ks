@@ -32,7 +32,7 @@ NetworkManager
 ca-certificates
 gnupg2
 curl
-wget
+wget2-wget
 procps-ng
 findutils
 grep
