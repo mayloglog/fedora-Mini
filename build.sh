@@ -469,17 +469,17 @@ function squashfs_args_if_supported() {
     print_ok "SquashFS compression: ${SQUASHFS_COMPRESSION:-xz}"
 }
 
-# Lorax's grub2 templates hard-code `set default="1"`, i.e. the second entry
-# "Test this media & start ...". That makes every default boot run checkisomd5.
-# On hybrid ISO/GPT images (especially when attached as a disk in VirtualBox)
-# dracut can check a partition instead of the whole image and report a false
-# FAIL. Copy the installed templates and select the normal boot entry instead;
-# the media-test entry stays available in the menu for manual use.
+# Lorax's grub2 templates hard-code `set default="1"` and put `rd.live.check`
+# on that entry. On hybrid ISO/GPT images (especially when attached as a disk
+# in VirtualBox) dracut can check a partition instead of the whole image and
+# report a false checkisomd5 FAIL. Copy the installed templates, select the
+# normal boot entry, and strip `rd.live.check` from every grub entry so no
+# boot path triggers the media check.
 LORAX_TEMPLATE_DIR="$SCRIPT_DIR/lorax-templates"
 function prepare_lorax_templates() {
     local system_templates cfg
     local -a candidates=(/usr/share/lorax/templates.d/*)
-    local patched=0
+    local patched=0 stripped=0
 
     if (( ${#candidates[@]} > 0 )) && [[ -d "${candidates[0]}" ]]; then
         system_templates="${candidates[0]}"
@@ -501,8 +501,17 @@ function prepare_lorax_templates() {
             sed -i 's/^set default="1"$/set default="0"/' "$cfg"
             patched=$((patched + 1))
         fi
+        if grep -q 'rd.live.check' "$cfg"; then
+            sed -i 's/[[:space:]]*rd\.live\.check//g' "$cfg"
+            stripped=$((stripped + 1))
+        fi
     done < <(find "$LORAX_TEMPLATE_DIR/config_files" -type f -name 'grub2-*.cfg' -print0 2>/dev/null)
-    (( patched > 0 )) || print_warn "No grub2 default entry was patched; media check may still be first"
+    (( patched > 0 )) || print_warn "No grub2 default entry was patched"
+    (( stripped > 0 )) || print_warn "No rd.live.check argument was stripped from grub2 templates"
+    if grep -Rqs 'rd.live.check' "$LORAX_TEMPLATE_DIR/config_files"; then
+        print_error "rd.live.check is still present in the generated grub2 templates"
+        return 1
+    fi
     judge "Prepare lorax templates"
 }
 
