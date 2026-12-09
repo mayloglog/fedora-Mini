@@ -254,7 +254,7 @@ function build_rootfs() {
     # Downloads went straight into DNF_CACHE_DIR; release it before cleanup
     # and before mke2fs reads the rootfs.
     umount_rpm_cache "$LIVE_ROOT"
-    umount_live_root
+    unmount_live_root
     cleanup_live_image
 }
 
@@ -421,10 +421,10 @@ function finalize_and_build_iso() {
     mount_chroot_fs
     mount_rpm_cache "$LIVE_ROOT" "$DNF_CACHE_DIR"
     if ! rebuild_dracut_initrd_from_rootfs; then
-        umount_live_root
+        unmount_live_root
         return 1
     fi
-    umount_live_root
+    unmount_live_root
 
     # Trim AFTER the rebuild, so no builder state is packed into the image.
     cleanup_live_image
