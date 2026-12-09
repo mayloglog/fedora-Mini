@@ -508,6 +508,12 @@ function prepare_lorax_templates() {
             sed -i 's/[[:space:]]*rd\.live\.check//g' "$cfg"
             stripped=$((stripped + 1))
         fi
+        # Show the boot process instead of hiding it behind `quiet`/`rhgb`,
+        # and rename the old media-test entry now that it no longer tests.
+        if [[ "$cfg" == */grub2-*.cfg || "$cfg" == */isolinux.cfg ]]; then
+            sed -i -E 's/[[:space:]]+(quiet|rhgb)\b//g' "$cfg"
+            sed -i "s/menuentry 'Test this media & \(.*\)'/menuentry '\1 (no media check)'/" "$cfg"
+        fi
     done < <(find "$LORAX_TEMPLATE_DIR" -type f -print0 2>/dev/null)
     (( patched > 0 )) || print_warn "No grub2 default entry was patched"
     (( stripped > 0 )) || print_warn "No rd.live.check argument was stripped from lorax templates"

@@ -23,4 +23,13 @@ for unit in sshd.service sshd.socket; do
 done
 judge "Disable Live Secure Shell listeners"
 
+# dnf --installroot does not apply systemd presets, so no getty is enabled in
+# the minimal rootfs. The ISO then boots to graphical.target but never shows
+# a login prompt, which looks like a hang. Enable a local console login and a
+# serial console for headless/VM debugging. This is harmless when a display
+# manager is installed later: it owns tty1, and getty remains a fallback.
+systemctl enable getty@tty1.service >/dev/null 2>&1 || true
+systemctl enable serial-getty@ttyS0.service >/dev/null 2>&1 || true
+judge "Enable Live console getty services"
+
 export HISTSIZE=0
