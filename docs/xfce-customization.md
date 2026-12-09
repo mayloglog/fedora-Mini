@@ -2,6 +2,55 @@
 
 本文记录在 `minimal.ks` + `dnf --installroot` 构建的 rootfs 上安装 XFCE 时遇到的坑，供基于 `make chroot` → 定制 → `make iso` 工作流的定制者参考。CI 的端到端实现见 `test/test-xfce-build.sh`。
 
+## 示例安装流程（进入 chroot 后直接粘贴运行）
+
+前置条件：已执行 `make chroot` 生成 `new_building_os`，并在宿主机恢复 chroot 的 DNS（见第 8 节）。`fedora` 账号由 `mods/03-live-account-mod` 在 `make chroot` 阶段创建，若你的 rootfs 没有该账号，请先按第 6 节创建。
+
+进入 chroot 后，把下面整段粘贴执行：
+
+```bash
+set -e
+
+# 1. 安装 XFCE 组件：核心组 + 显示管理器 + X server + D-Bus/PolicyKit + 系统信息工具
+dnf -y install --setopt=install_weak_deps=False \
+    @^xfce-desktop lightdm xorg-x11-server-Xorg \
+    dbus-x11 dbus-daemon dbus-tools polkit xfce-polkit \
+    xfce4-taskmanager hardinfo2 \
+    || dnf -y install --setopt=install_weak_deps=False \
+        xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings \
+        thunar xfce4-terminal xfce4-appfinder \
+        lightdm xorg-x11-server-Xorg \
+        dbus-x11 dbus-daemon dbus-tools polkit xfce-polkit \
+        xfce4-taskmanager hardinfo2
+
+# 2. 启用 systemd 单元（--installroot 不应用 presets）
+systemctl enable dbus.socket dbus-daemon.service polkit.service lightdm.service
+systemctl --global enable dbus.socket dbus-daemon.service
+
+# 3. 中文语言包与默认 locale（不要禁用弱依赖，否则翻译包装不进来）
+dnf -y install langpacks-zh_CN
+printf 'LANG=zh_CN.UTF-8\n' > /etc/locale.conf
+
+# 4. LightDM 自动登录（依赖空密码的 fedora 账号）
+groupadd -f autologin
+id fedora >/dev/null 2>&1 && usermod -aG autologin fedora
+mkdir -p /etc/lightdm/lightdm.conf.d
+cat > /etc/lightdm/lightdm.conf.d/50-autologin.conf <<'EOF'
+[Seat:*]
+autologin-user=fedora
+autologin-user-timeout=0
+EOF
+
+# 5. 自检：缺任何一个都会让桌面登录出问题
+command -v dbus-launch
+command -v hardinfo2
+command -v xfce4-taskmanager
+test -x /usr/libexec/xfce-polkit || command -v xfce-polkit
+test -s /etc/pam.d/system-auth
+```
+
+退出 chroot 后在宿主机执行 `make iso`，生成的 ISO 即可直接进中文桌面。各步骤的原因和故障症状见下文。
+
 ## 1. 为什么这些坑会出现
 
 工程用 `dnf --installroot` 直接构建 rootfs，`livemedia-creator --fs-image` 跳过 Anaconda 安装阶段。因此 Anaconda/kickstart 负责的事情全都不会发生：
