@@ -44,11 +44,22 @@ fi
 [[ -s /etc/pam.d/system-auth ]]
 judge "Configure PAM for local shadow authentication"
 
-printf 'root:root\n' | chpasswd
+# Blank passwords are accepted only when pam_unix carries `nullok`. Enforce it
+# on both generated stacks so the accounts can log in by just pressing Enter.
+for pam_file in /etc/pam.d/system-auth /etc/pam.d/password-auth; do
+    [[ -f "$pam_file" ]] || continue
+    if ! grep -Eq '^[[:space:]]*(auth|password)[[:space:]]+[^[:space:]]+[[:space:]]+pam_unix\.so[^#]*nullok' "$pam_file"; then
+        sed -i --follow-symlinks -E 's/^([[:space:]]*(auth|password)[[:space:]]+[^[:space:]]+[[:space:]]+pam_unix\.so)([[:space:]]|$)/\1 nullok\3/' "$pam_file"
+    fi
+done
+
+# This is a throwaway Live base image, so both console accounts use an empty
+# password. Set a real password here (or via chpasswd) if that is undesirable.
+passwd -d root >/dev/null
 if ! id fedora >/dev/null 2>&1; then
     useradd -m -G wheel fedora
 fi
-printf 'fedora:fedora\n' | chpasswd
+passwd -d fedora >/dev/null
 mkdir -p /etc/sudoers.d
 cat > /etc/sudoers.d/10-fedora-live <<'EOF'
 fedora ALL=(ALL) NOPASSWD:ALL
