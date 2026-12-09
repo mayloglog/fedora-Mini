@@ -303,7 +303,7 @@ fi
 # appear verbatim. -m lists dracut modules; keep the plain listing as a
 # fallback for older dracut releases.
 has_live_module() {
-    lsinitrd -m "$initrd" 2>/dev/null | grep -q 'dmsquash-live' || \\
+    lsinitrd -m "$initrd" 2>/dev/null | grep -q 'dmsquash-live' || \
         lsinitrd "$initrd" 2>/dev/null | grep -q 'dmsquash-live'
 }
 
