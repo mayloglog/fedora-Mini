@@ -1,6 +1,6 @@
 # 肉桂（Cinnamon）桌面定制指南
 
-本文记录在 `minimal.ks` + `dnf --installroot` 构建的 rootfs 上安装**完整肉桂桌面**的流程和注意事项，供基于 `make chroot` → 定制 → `make iso` 工作流的定制者参考。XFCE 最小化安装的踩坑见 `docs/xfce-customization.md`。
+本文记录在 `minimal.ks` + `dnf --installroot` 构建的 rootfs 上安装**完整肉桂桌面**的流程和注意事项，供基于 `make chroot` → 定制 → `make iso` 工作流的定制者参考。XFCE 最小化安装的踩坑见 `docs/xfce-customization.md`；CI 端到端实现见 `test/test-cinnamon-build.sh`（只显式安装肉桂 `.desktop` 条目对应的包，dnf 依赖允许安装）。
 
 ## 示例安装流程（进入 chroot 后直接粘贴运行）
 
