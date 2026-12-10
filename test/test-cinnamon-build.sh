@@ -75,17 +75,25 @@ commands="cinnamon cinnamon-launcher cinnamon-settings cinnamon-screenshot cinna
 # Resolve each command to the RPM that owns it instead of guessing package
 # names. Only these packages are installed explicitly; dnf may of course pull
 # in whatever they depend on (display manager, D-Bus, etc.).
+# Install by PACKAGE NAME only: dnf provides can return a NEVRA from a
+# different repo per command (e.g. cinnamon-6.8.4 from updates vs
+# cinnamon-6.7.9^unstable from fedora), which makes dnf refuse the
+# transaction. Passing just the name lets dnf pick one consistent version.
 pkgs=""
 missing=""
 for cmd in $commands; do
-    pkg="$(dnf -q provides "*/$cmd" 2>/dev/null | awk -F' : ' '/^[A-Za-z0-9][^ ]* : /{print $1; exit}')"
-    if [ -z "$pkg" ]; then
+    nevra="$(dnf -q provides "*/$cmd" 2>/dev/null | awk -F' : ' '/^[A-Za-z0-9][^ ]* : /{print $1; exit}')"
+    if [ -z "$nevra" ]; then
         printf 'WARNING: no package provides %s in this Fedora release; skipping\n' "$cmd" >&2
         missing="$missing $cmd"
         continue
     fi
-    printf 'Exec command %s -> %s\n' "$cmd" "$pkg"
-    pkgs="$pkgs $pkg"
+    pkg="$(printf '%s' "$nevra" | sed -E 's/-[0-9][^-]*-[^-]+(\.[^.]+)?$//')"
+    printf 'Exec command %s -> %s (%s)\n' "$cmd" "$nevra" "$pkg"
+    case " $pkgs " in
+        *" $pkg "*) ;;
+        *) pkgs="$pkgs $pkg" ;;
+    esac
 done
 
 if [ -z "$pkgs" ]; then
