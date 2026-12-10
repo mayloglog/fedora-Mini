@@ -98,6 +98,12 @@ fi
 dnf -y install $pkgs
 printf '%s\n' "$pkgs" > /var/tmp/cinnamon-resolved-packages.txt
 
+# LightDM has no .desktop entry in the reference set and was not pulled in as
+# a dependency, so the first ISO booted straight to a text console. Install
+# it explicitly; dnf brings in its greeter and X dependencies as needed.
+dnf -y install lightdm
+command -v lightdm >/dev/null
+
 # Core desktop commands must exist. Commands skipped above because their
 # provider is absent in this release are only warned about, not failed.
 command -v cinnamon >/dev/null
@@ -115,8 +121,7 @@ systemctl enable dbus.socket dbus-daemon.service polkit.service >/dev/null 2>&1 
 systemctl enable --force lightdm.service >/dev/null 2>&1 || true
 systemctl --global enable dbus.socket dbus-daemon.service >/dev/null 2>&1 || true
 
-# Autologin into the Cinnamon session (account created by mods/03; the DM is
-# present only if dnf pulled it in as a dependency).
+# Autologin into the Cinnamon session (account created by mods/03).
 groupadd -f autologin
 id fedora >/dev/null 2>&1 && usermod -aG autologin fedora || true
 mkdir -p /etc/lightdm/lightdm.conf.d
@@ -128,6 +133,11 @@ autologin-session=cinnamon
 EOF
 
 printf 'LANG=zh_CN.UTF-8\n' > /etc/locale.conf
+
+# Refresh the rootfs to the latest packages available in the repos. Put this
+# last so the kernel/modules match what `make iso` will pack and re-initrd.
+# sudo is installed by mods/03, and root can run it inside the chroot.
+sudo dnf -y update
 
 mkdir -p /var/tmp
 echo ok > /var/tmp/.cinnamon-iso-test-marker
