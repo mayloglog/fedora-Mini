@@ -113,4 +113,4 @@ jobs:
             dist/*.iso
             dist/*.sha256
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1

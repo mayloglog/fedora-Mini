@@ -141,4 +141,4 @@ jobs:
             dist/*.iso.sha256
             test/test-results/**
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 1
