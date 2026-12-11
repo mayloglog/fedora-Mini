@@ -4,7 +4,7 @@
 
 ## 示例安装流程（进入 chroot 后直接粘贴运行）
 
-前置条件：已执行 `make chroot` 生成 `new_building_os`，并在宿主机恢复 chroot 的 DNS（见第 8 节）。`fedora` 账号由 `mods/03-live-account-mod` 在 `make chroot` 阶段创建，若你的 rootfs 没有该账号，请先按第 6 节创建。
+前置条件：已执行 `make chroot` 生成 `new_building_os`，并在宿主机恢复 chroot 的 DNS（见第 8 节）。`liveuser` 账号**不在构建时创建**，而是由 `mods/03-live-account-mod` 安装的 `create-live-user.service` 在开机时创建（详见第 6 节），因此 chroot 里看不到它是正常的。
 
 进入 chroot 后，把下面整段粘贴执行：
 
@@ -31,13 +31,11 @@ systemctl --global enable dbus.socket dbus-daemon.service
 dnf -y install langpacks-zh_CN
 printf 'LANG=zh_CN.UTF-8\n' > /etc/locale.conf
 
-# 4. LightDM 自动登录（依赖空密码的 fedora 账号）
-groupadd -f autologin
-id fedora >/dev/null 2>&1 && usermod -aG autologin fedora
+# 4. LightDM 自动登录（依赖空密码的 liveuser 账号，开机时由服务创建）
 mkdir -p /etc/lightdm/lightdm.conf.d
 cat > /etc/lightdm/lightdm.conf.d/50-autologin.conf <<'EOF'
 [Seat:*]
-autologin-user=fedora
+autologin-user=liveuser
 autologin-user-timeout=0
 EOF
 
@@ -112,23 +110,30 @@ printf 'LANG=zh_CN.UTF-8\n' > /etc/locale.conf
 
 ```ini
 [Seat:*]
-autologin-user=fedora
+autologin-user=liveuser
 autologin-user-timeout=0
 ```
 
 要点：
 
 - `timeout=0` 跳过倒数，直接进桌面；
-- 部分版本要求用户在 `autologin` 组，执行 `groupadd -f autologin && usermod -aG autologin fedora`；
+- 部分版本要求用户在 `autologin` 组——`create-live-user.service` 创建账号时已经把 `liveuser` 加进 `wheel,autologin`，无需手动 `usermod`；
 - 自动登录依赖空密码账号，见下一节。
 
 ## 6. 控制台账号与 PAM
 
-`dnf --installroot` 不会创建 Live 用户，也不会生成 PAM 配置（authselect 的 `system-auth` 是 `%ghost` 生成文件）。rootfs 里必须：
+`dnf --installroot` 不会创建 Live 用户，也不会生成 PAM 配置（authselect 的 `system-auth` 是 `%ghost` 生成文件）。`mods/03-live-account-mod` 负责：
 
 1. 安装 `authselect`，执行 `authselect select minimal --force`（或 `local`，视发行版而定）生成 `/etc/pam.d/system-auth`；
 2. 给 `pam_unix.so` 加 `nullok`，否则空密码被 PAM 拒绝，即使账号存在也报 `Login incorrect`；
-3. 用 `passwd -d root` / `passwd -d fedora` 清空密码。
+3. 用 `passwd -d root` 清空 root 密码；
+4. 写入 `/etc/sudoers.d/10-liveuser-live`（wheel 免密 sudo）和开机服务 `create-live-user.service`。
+
+**Live 用户 `liveuser` 是开机时创建的**，不在构建时创建。开机服务在显示管理器启动前执行 `/usr/local/sbin/create-live-user`，核心是 `useradd -m -G wheel,autologin liveuser` + `passwd -d liveuser`。因为用了 `-m`，每次开机都会把 `/etc/skel` 复制成一份全新的 `/home/liveuser`——所以：
+
+- chroot / Cubic 里看不到 `liveuser` 账号和家目录是正常的，不要手动 `useradd`（家目录一旦预先存在，`useradd -m` 会跳过 skel 复制，定制配置就失效）；
+- 想让个性化设置生效，把 `.bashrc` / `.bash_profile` / `.config` 等放进 `/etc/skel`，开机自动生成；
+- 家目录在内存 overlay 中，重启后改动丢失，这是 Live 的正常行为。
 
 参见 `mods/03-live-account-mod/install.sh`。
 

@@ -100,15 +100,13 @@ command -v hardinfo2 >/dev/null
 
 # ---------- autologin ----------
 # lightdm reads drop-ins from /etc/lightdm/lightdm.conf.d. timeout=0 skips
-# the countdown and logs in `fedora` immediately (the account has an empty
-# password, configured by mods/03-live-account-mod). Some releases check
-# membership of the `autologin` group before allowing passwordless login.
-groupadd -f autologin
-id fedora >/dev/null 2>&1 && usermod -aG autologin fedora || true
+# the countdown and logs in `liveuser` immediately. The account itself is
+# created at boot by create-live-user.service (mods/03), which also adds it to
+# the wheel/autologin groups, so no user/group setup is needed here.
 mkdir -p /etc/lightdm/lightdm.conf.d
 cat > /etc/lightdm/lightdm.conf.d/50-autologin.conf <<'EOF'
 [Seat:*]
-autologin-user=fedora
+autologin-user=liveuser
 autologin-user-timeout=0
 EOF
 systemctl enable lightdm.service >/dev/null 2>&1 || true

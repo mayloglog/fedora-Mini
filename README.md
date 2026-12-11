@@ -37,7 +37,7 @@ make iso           # repack the customized rootfs into dist/*.iso
 
 The recommended workflow is make chroot → customize your system freely → make iso. Running make once produces a complete minimal ISO in a single step. Boot the ISO from dist/ to verify it, or open it with Cubic-fedora to continue customizing.
 
-Live console accounts are `root` and `fedora` with **empty passwords** — just press Enter at the `Password:` prompt (created by `mods/03-live-account-mod`). `fedora` is in `wheel` with passwordless sudo.
+Live console accounts are `root` and `liveuser` with **empty passwords** — just press Enter at the `Password:` prompt. `root` is configured by `mods/03-live-account-mod` at build time; `liveuser` is created at boot by `create-live-user.service` (installed by the same mod), so it is in `wheel` with passwordless sudo and its home is copied fresh from `/etc/skel` on every boot. Put dotfiles under `/etc/skel` to customize it.
 
 ## Caching and cleanup
 

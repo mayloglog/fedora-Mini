@@ -129,13 +129,13 @@ systemctl enable dbus.socket dbus-daemon.service polkit.service >/dev/null 2>&1 
 systemctl enable --force lightdm.service >/dev/null 2>&1 || true
 systemctl --global enable dbus.socket dbus-daemon.service >/dev/null 2>&1 || true
 
-# Autologin into the Cinnamon session (account created by mods/03).
-groupadd -f autologin
-id fedora >/dev/null 2>&1 && usermod -aG autologin fedora || true
+# Autologin into the Cinnamon session. The `liveuser` account is created at
+# boot by create-live-user.service (mods/03), which also adds it to the
+# wheel/autologin groups, so no user/group setup is needed here.
 mkdir -p /etc/lightdm/lightdm.conf.d
 cat > /etc/lightdm/lightdm.conf.d/50-autologin.conf <<'EOF'
 [Seat:*]
-autologin-user=fedora
+autologin-user=liveuser
 autologin-user-timeout=0
 autologin-session=cinnamon
 EOF

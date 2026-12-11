@@ -10,7 +10,7 @@
 sudo cp -L /etc/resolv.conf new_building_os/etc/resolv.conf
 ```
 
-`fedora` 账号由 `mods/03-live-account-mod` 在 `make chroot` 阶段创建（空密码、wheel 组免密 sudo）。若你的 rootfs 没有该账号，先按 `docs/xfce-customization.md` 第 6 节创建并配置 PAM。
+`liveuser` 账号**不在构建时创建**，而是由 `mods/03-live-account-mod` 安装的 `create-live-user.service` 在开机时创建（空密码、wheel/autologin 组免密 sudo），家目录每次开机从 `/etc/skel` 复制。因此 chroot / Cubic 里看不到它是正常的，详见 `docs/xfce-customization.md` 第 6 节。
 
 进入 chroot 后，把下面整段粘贴执行：
 
@@ -32,13 +32,11 @@ systemctl --global enable dbus.socket dbus-daemon.service
 dnf -y install langpacks-zh_CN
 printf 'LANG=zh_CN.UTF-8\n' > /etc/locale.conf
 
-# 4. LightDM 自动登录（依赖空密码的 fedora 账号）
-groupadd -f autologin
-id fedora >/dev/null 2>&1 && usermod -aG autologin fedora
+# 4. LightDM 自动登录（依赖空密码的 liveuser 账号，开机时由服务创建）
 mkdir -p /etc/lightdm/lightdm.conf.d
 cat > /etc/lightdm/lightdm.conf.d/50-autologin.conf <<'EOF'
 [Seat:*]
-autologin-user=fedora
+autologin-user=liveuser
 autologin-user-timeout=0
 autologin-session=cinnamon
 EOF
