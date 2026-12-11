@@ -36,7 +36,7 @@ make iso           # 把定制后的 rootfs 重新打包为 dist/*.iso
 
 推荐流程是 make chroot →自由定制你的系统→ make iso；直接执行 make 则可一步生成完整的最小化 ISO。从 dist/ 启动 ISO 验证，或用 Cubic-fedora 打开继续定制。
 
-Live 控制台账号为 `root` 和 `fedora`，**密码为空**（在 `Password:` 提示直接回车即可），由 `mods/03-live-account-mod` 创建；`fedora` 在 wheel 组且 sudo 免密。
+Live 控制台账号为 root 和 fedora，**密码为空**（在 Password: 提示直接回车即可），由 mods/03-live-account-mod 创建；fedora 在 wheel 组且 sudo 免密。
 
 ## 缓存与清理
 
