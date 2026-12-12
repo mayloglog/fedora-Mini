@@ -1,0 +1,375 @@
+# Fedora-Mini 开发与构建避坑指南（中文）
+
+> 适用对象：在多台机器上继续推进本项目的自己 / 协作者 / 其他 AI 开发助手。
+> 本文只记录**实际踩过的坑**与**当前代码中已固化的对策**，不重复 README 的基础用法。
+> 对应代码状态：`main` 分支 `ba2ab1a`（2026-12-11，`修改liveuser创建行为`），与 `origin/main` 同步（0/0）。
+> 仓库：`https://github.com/mayloglog/fedora-Mini.git`，分支 `main`。
+
+---
+
+## 快速索引
+
+| 现象 / 需求 | 原因归类 | 章节 |
+|---|---|---|
+| 新机器接手 / 读哪些文件 | 交接 | [交接检查清单](#交接检查清单) |
+| push 被拒、429/502/TLS、token | Git 协作 | [A. Git 协作与多机同步](#a-git-协作与多机同步) |
+| 权限位噪音、CRLF、误提交构建产物 | 工作区 | [B. 工作区与文件管理](#b-工作区与文件管理) |
+| TUI 看不清、按钮焦点没提示 | whiptail/newt | [C. TUI / 交互](#c-tui--交互) |
+| `make chroot` 不出 ISO、改动没进镜像 | 命令语义 | [D. 构建命令语义](#d-构建命令语义) |
+| 宿主缺 `mkfs.ext4` / `lorax` 等 | 依赖 | [D1](#d1-bootstrap-只在-make-里跑) |
+| 启动时 `Media check failed` | Lorax 模板 | [E. ISO 启动与 Lorax 模板](#e-iso-启动与-lorax-模板) |
+| 启动到图形但无登录提示 / audit 刷屏 | rootfs 服务 | [F. rootfs 与服务](#f-rootfs-与服务) |
+| 账号密码都对却 `Login incorrect` / liveuser 看不到 | PAM / Live 用户 | [F1](#f1-live-账号开机创建而不是构建时创建) |
+| 桌面弹 `Unable to contact settings server` | XFCE D-Bus | [G. 桌面定制](#g-桌面定制) |
+| 肉桂窗口没标题栏 / `Cri-3.0.typelib` | 肉桂 | [G2](#g2-肉桂-cinnamon) |
+| RPM 重复下载、`make clean` 丢缓存 | 缓存 | [H. RPM 缓存与清理](#h-rpm-缓存与清理) |
+| CI 上能过本机不能过 / 反过来 | CI | [I. GitHub Actions](#i-github-actions) |
+| 不要照搬 Ubuntu-Mini 的做法 | 项目差异 | [J. 与 Ubuntu-Mini 的关键差异](#j-与-ubuntu-mini-的关键差异) |
+| 看到历史报错原文，想知道修没修 | 失败日志速查 | [K. CI 历史失败日志速查](#k-ci-历史失败日志速查) |
+
+---
+
+## A. Git 协作与多机同步
+
+### A1. 基本流程
+
+- 仓库只有 `main` 分支；构建机用普通用户 + 免密 `sudo`，**不要直接用 root 跑 make**。
+- 每次开始改动前先确认同步状态：
+
+  ```bash
+  git status --short
+  git fetch origin
+  git rev-list --left-right --count HEAD...origin/main   # 左=本地领先，右=远端领先
+  git pull --ff-only origin main
+  ```
+
+- 推送被拒（远端有本地没有的提交）且本地也有改动时，保留改动、不产生合并提交：
+
+  ```bash
+  git fetch origin
+  git reset --soft origin/main
+  git commit -m "说明本次改动"
+  git push origin main
+  ```
+
+- 克隆/推送偶发 429、502、TLS 中断都是暂时性的，**直接重试**即可，不要先改代码。
+- token 只在 `git push` 时输入，**不要写进仓库配置或任何文件**。
+
+### A2. 多机接手时先读这些文件
+
+按优先级：
+
+1. `docs/PITFALLS.zh-CN.md`（本文）与 `README.md` / `docs/README.zh-CN.md`；
+2. `args.sh`（配置真值源）、`makefile`（命令真值源）、`build.sh`（构建真值源）；
+3. `mods/*/install.sh`（rootfs 内实际做的事，按目录名数字顺序执行）；
+4. `docs/xfce-customization.md`、`docs/cinnamon-customization.md`（桌面定制）；
+5. `test/test-*.sh` 与 `.github/workflows/*.yml`（端到端验收方式）。
+
+**规则**：任何笔记/旧会话与上述代码冲突时，以代码为准；不要按过时描述"修回去"。
+
+---
+
+## B. 工作区与文件管理
+
+### B1. 权限位噪音与 CRLF
+
+- Windows 编辑或不同挂载方式会让 `.sh` 文件出现 `644 → 755` 变化，`git status` 显示已修改但 `git diff` 无内容；也可能引入 `\r`。
+- `build.sh` 启动时会调用 `restore_permissions()`，`make fix-perms` 也会做同样的事：`sed -i 's/\r$//'` + `chmod +x`。
+- 因此**仓库里的权限位不必手工修**；确认无真实内容改动后用 `git checkout -- .` 恢复噪音即可。
+- `mods/install_all_mods.sh` 用 `bash "$mod/install.sh"` 调用，不依赖可执行位。
+
+### B2. 没有 `.gitignore`，提交前必须人工检查
+
+当前仓库**没有 `.gitignore`**。以下都是构建产物/缓存，绝不要提交：
+
+```text
+new_building_os/   image/   fsimg/   dist/   lmc-result/   lorax-templates/
+dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
+.workbuddy/        （本项目数据目录，不要删除，也不要提交）
+```
+
+提交前用 `git status --short` 逐项确认；CI 用 `actions/cache` 缓存 `dnf-cache`，不要把它当源码。
+
+---
+
+## C. TUI / 交互
+
+- `shared.sh` 已设置高对比 `NEWT_COLORS`（`acttextbox`/`actlistbox` 等用 `black,yellow` 表示焦点）。
+- libnewt **没有针对 whiptail compact button 的焦点配色键**，所谓"让确认按钮高亮"的改法无效；工程故意把按钮设成同色隐藏。
+- 统一键盘约定：`DIALOG_KEYS_HINT='Enter = confirm, Esc = exit'`，每个向导首个弹框都要显示它。
+- 想改 TUI 可读性时改 `NEWT_COLORS`，不要试图重写按钮焦点逻辑。
+
+---
+
+## D. 构建命令语义
+
+### D1. `bootstrap` 只在 `make` 里跑
+
+`makefile` 的 `current`（默认 `make`）依赖 `bootstrap`，但 **`make chroot` 和 `make iso` 不依赖 bootstrap**。所以：
+
+- 新机器先跑一次 `make bootstrap`（或在 CI 容器里手动装依赖），否则 `make iso` 会在半路报：
+  - `sudo: mkfs.ext4: command not found`（缺 `e2fsprogs`）；
+  - 后续还会缺 `lorax`、`xorriso`、`isomd5sum` 等。
+- 依赖清单以 `makefile` 的 `DEPS` 为准；CI 里必须手工安装同一份：
+
+  ```bash
+  dnf -y install \
+    sudo util-linux make \
+    dnf lorax dracut squashfs-tools xorriso mtools dosfstools \
+    e2fsprogs isomd5sum rpm gnupg2 curl wget2-wget whiptail
+  ```
+
+- `bootstrap` 还强制要求宿主机是 Fedora (`ID=fedora`)；默认 `ALLOW_CROSS_VERSION_BUILD=1`，允许宿主版本与目标 `TARGET_FEDORA_VERSION` 不同。`args.sh` 默认值是 43，CI 用 45，别把两者混为一谈。
+
+### D2. chroot 与 iso 的职责边界
+
+- `make chroot`：
+  - 若 `new_building_os/` 不存在，会先构建 rootfs 到 chroot 阶段，**但不生成 ISO**；
+  - 挂载 `/dev`、`/run`、`/proc`、`/sys`、`/dev/pts` 和 RPM 缓存 bind mount，退出时卸载；
+  - **不重建 initrd、不打 squashfs**——这是刻意的。
+- `make iso`：
+  - 要求 `new_building_os/` 和 `fsimg/` 都存在（所以至少先跑过一次 `make` 或 `make chroot` 已构建 rootfs）；
+  - 是**唯一的打包点**：从最终 rootfs 重建 dracut initrd → `cleanup_live_image()` → `mkfs.ext4` 打包 `fsimg/rootfs.img` → `livemedia-creator --make-iso` → `dist/*.iso` → `implantisomd5 --force` → `.sha256`。
+- 结论：**chroot 里改完必须 `make iso`**；只跑 `make chroot` 永远不会更新 ISO。
+
+### D3. `livemedia-creator` / lorax 的隐性要求
+
+- `--resultdir` **运行前不能存在**，lmc 自己创建。`prepare_iso_directory()` 会先 `sudo rm -rf lmc-result`；不要手动预建它。
+- `minimal.ks` 在 `--fs-image` 模式下仍被 lmc 读取（取 `/` 分区大小、检查 `dracut-live`），但 `rootpw`、`authselect`、`lang` 等 Anaconda/kickstart 指令**不执行**；账号/PAM 只能靠 `mods/03`。
+- `part / --size=2048` 只是大小提示，不要删。
+- ISO 卷标固定为 `FEDORA_LIVE`，dracut 生成的 grub 用 `root=live:CDLABEL=FEDORA_LIVE`；不要跟 `TARGET_NAME` 混淆，也不要随意改。
+
+### D4. initrd 与 EFI 自愈（不要"优化"掉）
+
+`rebuild_dracut_initrd_from_rootfs()` 在每次 `make` / `make iso` 从**最终 rootfs** 重建 initrd，修了几个真实坑：
+
+- `dnf --installroot` 不跑 `kernel-install` `%post`，没有 `/boot/vmlinuz-*`；lmc 的 `findkernels` 只扫 `/boot`，会报 `No kernels found`。脚本从 `/lib/modules/<kver>/vmlinuz` 复制出正确文件名。
+- Fedora 45 的签名 EFI 加载器在独立的 `grub2-efi-x64-cdboot` 子包；lorax 只有在 rootfs 里找到 `gcd*.efi` 才会生成 `EFI/BOOT`。`ensure_live_gcd_efi()` 从 `/usr/lib/efi/grub2` 恢复官方 **pesign 签名**文件。
+- **不要用 `grub2-mkimage` 自己重建** `gcd*.efi`：会丢签名、完整模块集和 SBAT 元数据。
+- dracut 配置 `hostonly="no"` + `add_dracutmodules+=" dmsquash-live "`，确保 initrd 与硬件无关。
+- `has_live_module()` 先抓完整 `lsinitrd -m` 输出再 grep：因为脚本开了 `pipefail`，用 `grep -q` 会让 `lsinitrd` 收到 SIGPIPE，导致明明找到了模块却判失败。不要改回 `grep -q`。
+- 若 `lsinitrd` 无法确认但 `dracut --list-modules` 有 `dmsquash-live`，只警告不阻断（lorax 会再生成一次）；只有模块压根没装才失败。
+
+---
+
+## E. ISO 启动与 Lorax 模板
+
+### E1. 默认启动项触发 `Media check failed`
+
+- Lorax 模板写死 `set default="1"`（第二项是 "Test this media & start ..."），内核参数含 `rd.live.check`。
+- 自建 hybrid ISO/GPT 镜像在 VirtualBox 里经 `/dev/disk/by-label/...` 校验时可能只检查分区，误报 FAIL。
+- 已固化在 `prepare_lorax_templates()`（`build.sh`）：
+  1. 复制 `/usr/share/lorax/templates.d/*` 到 `lorax-templates/`；
+  2. `grub2-*.cfg` 里 `set default="1"` → `0`；
+  3. **遍历整个模板树的所有文本文件**（不止 GRUB，还有 `config_files/x86/isolinux.cfg`）删除 `rd.live.check`；
+  4. 从 `grub2-*.cfg` / `isolinux.cfg` 删除 `quiet`、`rhgb`，追加 `audit=0 loglevel=4`，把旧菜单项改名为 `... (no media check)`；
+  5. 构建前断言整个模板树无 `rd.live.check` 残留，否则直接失败；
+  6. `livemedia-creator` 传 `--lorax-templates "$LORAX_TEMPLATE_DIR"`。
+- `lorax-templates/` 是生成物，`make clean` 会删除；不要手工编辑它，改 `build.sh`。
+- **仍看到 media check 报错 = 启动的是旧 ISO**。验证方式：
+
+  ```bash
+  sudo mount -o loop dist/*.iso /mnt
+  grep -R 'rd.live.check\|set default' /mnt/boot/grub2/grub.cfg /mnt/EFI/BOOT/grub.cfg
+  ```
+
+  应为 `set default="0"` 且无 `rd.live.check`。
+
+### E2. 去掉 `quiet` 后的 audit 刷屏
+
+- 最小化镜像没有 auditd，内核把 `unit=... res=success` 审计事件打到控制台，覆盖登录提示。
+- 对策就是 E1 第 4 步的 `audit=0 loglevel=4`：保留 systemd 状态，过滤 audit 噪声。**不要为了"安静"把 `quiet` 加回去**，那会重新藏掉真实错误。
+- 临时排查旧 ISO：GRUB 编辑 `linux ...` 行尾加 `audit=0 loglevel=4`；要 root shell 可加 `init=/bin/bash` 或 `systemd.unit=rescue.target`。
+
+### E3. 不要照搬 Ubuntu 的 `boot=casper` / `iso-scan/filename`
+
+本项目是 Fedora 原生 dracut + `dmsquash-live` 启动栈，不是 casper。GRUB 里是 `root=live:CDLABEL=FEDORA_LIVE`；加 `iso-scan/filename` 或 `boot=casper` 只会把启动弄坏。
+
+---
+
+## F. rootfs 与服务
+
+### F1. Live 账号开机创建，而不是构建时创建
+
+这是最容易误判的一点：
+
+- `root`：空密码，由 `mods/03-live-account-mod` 在构建时 `passwd -d root`；
+- `liveuser`：**构建时不存在**。`create-live-user.service`（mods/03 安装，`Before=display-manager.service systemd-user-sessions.service getty@.service`）在开机时运行 `/usr/local/sbin/create-live-user`：
+  - `useradd -m -G wheel,autologin liveuser` → 从 `/etc/skel` 复制家目录；
+  - `passwd -d liveuser`；
+  - `restorecon` 修正 SELinux 标签；
+  - `/etc/sudoers.d/10-liveuser-live` 预置免密 sudo。
+- 因此在 chroot / Cubic 里 `id liveuser` 失败是**正常的**，不要"补建"账号；要定制用户初始文件就放进 `/etc/skel`。
+- 旧的 `fedora` 账号和 `/etc/sudoers.d/10-fedora-live` 已被 mod 03 主动删除，autologin 配置必须用 `liveuser`。
+- rootfs 是只读 squashfs + 内存 overlay，每次启动都是干净家目录。
+
+### F2. 登录失败：`Login incorrect` 即使密码对
+
+- `login(1)` 走 PAM，但 authselect 的 `/etc/pam.d/system-auth` 是 `%ghost` 生成文件；`dnf --installroot` 不生成它，`minimal.ks` 的 `authselect --useshadow` 也不执行。
+- mod 03 已处理：
+  - `authselect list` 探测 `minimal` / `local` profile 并 `select --force`；
+  - 失败时回退手写仅用 `pam_unix.so`（不引用未安装的 `pam_pwquality`）的本地栈；
+  - 断言 `/etc/pam.d/system-auth` 存在；
+  - `pam_unix.so` 强制加 `nullok`，否则空密码被 PAM 拒绝。
+- 排查登录问题时先看 `/etc/pam.d/system-auth` / `password-auth` 是否有 `nullok`，再看账号是否真的存在。
+
+### F3. 到达 `graphical.target` 但没有任何登录提示（假死）
+
+- `dnf --installroot` 不应用 systemd presets，rootfs 里没启用 getty。
+- `mods/85-cleanup-mod/install.sh` 已 `systemctl enable getty@tty1.service serial-getty@ttyS0.service`。装了显示管理器后 getty 只是回退，互不冲突。
+- 同 mod 还清空 machine-id、禁用 `sshd.service` / `sshd.socket`（Live 镜像不应开 SSH 监听）。
+
+### F4. 传给 chroot 的环境变量不完整
+
+`apply_mods()` 只显式传 `TARGET_FEDORA_VERSION`、`TARGET_NAME`、`TARGET_BUSINESS_NAME`、`TARGET_BUILD_VERSION`。其他只通过环境变量设置的 `args.sh` 项（如 `FEDORA_MIRROR`、自定义仓库变量）在 mod 里会回退到复制进去的 `args.sh` 默认值。
+
+- **需要 mod 看到的配置就写进 `args.sh`**，不要只在 CI 里 `export`。
+- 复制进去的脚本在 `/root/mods/`；`install_all_mods.sh` 按目录名数字顺序执行。
+
+---
+
+## G. 桌面定制
+
+详细可粘贴流程见 `docs/xfce-customization.md` 和 `docs/cinnamon-customization.md`。这里只记最容易重复踩的坑。
+
+### G1. XFCE：最小化组会漏掉关键组件
+
+- 用 `@^xfce-desktop` + `--setopt=install_weak_deps=False` 时，弱依赖不拉入，必须显式装：
+  - `dbus-x11`（提供 `dbus-launch`，否则弹 `Unable to contact settings server`）；
+  - `dbus-daemon`、`dbus-tools`；
+  - `polkit` + `xfce-polkit`（否则登录后弹 `XFCE PolicyKit Agent` 错误框，agent 无法向 polkitd 注册）；
+  - `xfce4-taskmanager`、`hardinfo2`（系统监视器 / 系统信息）；
+  - `lightdm`、`xorg-x11-server-Xorg`。
+- `--installroot` 不应用 presets：`systemctl enable dbus.socket dbus-daemon.service polkit.service lightdm.service` + `systemctl --global enable dbus.socket dbus-daemon.service` 都要做。
+- 中文：`dnf -y install langpacks-zh_CN`（**不要**带 `install_weak_deps=False`，否则翻译包是空壳），`printf 'LANG=zh_CN.UTF-8\n' > /etc/locale.conf`。Fedora 装语言包即生成 locale，不需要 `locale-gen`。
+- 自动登录：`/etc/lightdm/lightdm.conf.d/50-autologin.conf` 用 `autologin-user=liveuser`、`autologin-user-timeout=0`。`liveuser` 已在 mod 03 加进 `autologin` 组。
+
+### G2. 肉桂（Cinnamon）
+
+- 有两条已验证路径：**完整环境组** `@cinnamon-desktop-environment`（保留弱依赖）和**最小集合**。见 `docs/cinnamon-customization.md`。
+- 只装 `cinnamon` 会进桌面但**窗口没有标题栏**：必须显式列出 `muffin`（窗口装饰）、`cinnamon-session`、`cinnamon-themes`、`cjs` 等。
+- `Cri-3.0.typelib` 缺失通常是依赖残缺的连锁报错，补齐核心包并 `dnf -y update` 后一般消失；不要去单独找这个 typelib。
+- `cinnamon` 包自带 PolicyKit 认证代理，**不需要** `xfce-polkit`，但 `polkit.service` 仍要 enable。
+- 显示管理器不会自动被拉进来：CI 里第一次就因为没装 `lightdm` 直接进文本控制台，后来显式 `dnf -y install lightdm`。
+- 当前 `test/test-cinnamon-build.sh` 的做法值得沿用：
+  - 从参考 `cinnamon*.desktop` 的 Exec 命令反查 RPM（`dnf -q provides "*/$cmd"`）；
+  - **只按包名安装，不传 NEVRA**：`dnf provides` 可能从不同仓库返回不同版本（如 updates 的 6.8.4 与 fedora 的 `6.7.9^unstable`），传 NEVRA 会让 dnf 拒绝事务；
+  - 保留弱依赖；`dnf -y update` 放在最后，保证内核/模块与 `make iso` 重建 initrd 时一致；
+  - 自动登录额外加 `autologin-session=cinnamon`，否则多桌面共存时可能进错会话。
+- 虚拟机显卡异常时选 `cinnamon2d`（软件渲染）会话排查；Wayland 会话仍属实验性。
+
+---
+
+## H. RPM 缓存与清理
+
+- `KEEP_DOWNLOADED_RPMS` 默认 `1`（`args.sh`），`DNF_CACHE_DIR="$SCRIPT_DIR/dnf-cache"`。这是缓存总闸，改成 0 会失去断点续建能力。
+- 三层保护，顺序不能反：
+  1. `restore_rpm_cache()`：新 root 引导前把缓存里的 `.rpm` 用 `cp -a -n` 复制进 `root/var/cache/dnf`；
+  2. `mount_rpm_cache()`：mod 阶段把宿主 `dnf-cache` bind mount 进 chroot，下载直达宿主；打包前 `umount_rpm_cache()`；
+  3. `preserve_rpm_cache()`：`cleanup_live_image()` 第一步先把 rootfs 内残余 RPM 备份回宿主，再删日志 / `/tmp` / history / SSH host key / `resolv.conf` / `localtime`。
+- `clean_all.sh` 也会**先卸载 bind mount 再 `rm -rf new_building_os`**，否则会顺着挂载把宿主缓存删掉；备份同样用 `cp -a -n`。
+- `make clean` 删除 `new_building_os/`、`image/`、`fsimg/`、`lorax-templates/`、根目录 `*.iso`，但保留 `dnf-cache/`。
+- 多机共享缓存时可以整个 `dnf-cache/` 拷贝；`-n` 保证不覆盖已有文件。
+
+---
+
+## I. GitHub Actions
+
+- 三个 workflow：`build-iso.yml`（基础 ISO）、`test-xfce.yml`、`test-cinnamon.yml`。测试在 `ubuntu-latest` 上用 `docker run --privileged` 启动 `fedora:<version>` 容器，因为 chroot 挂载和 livemedia-creator 需要 `CAP_SYS_ADMIN`。
+- 容器内创建普通用户 `builder`（免密 sudo），把整个工作区挂到 `/workspace`，`chown -R builder:builder`，再 `su -p builder -c 'bash test/test-*.sh'`。
+- 依赖：容器初始化必须自己装 D 节那份完整依赖清单；`make iso` 不走 bootstrap。
+- 环境变量通过 `docker run -e` 传入（`TARGET_*`、`SQUASHFS_COMPRESSION`、`CI=1`、`ALLOW_CROSS_VERSION_BUILD=1`），见 D4 的传参限制。
+- 成功判定靠 rootfs 里的标记文件，**必须写在 `/var/tmp`**（测试用 `/var/tmp/.xfce-iso-test-marker`、`.cinnamon-iso-test-marker`）：`/root` 是 `0700 root:root`，普通用户 `builder` 在宿主机无法 stat。
+- 上传步骤用 `if: always()` + `if-no-files-found: warn`，失败时也要能拿到日志；产物只保留 1 天。
+- `test-cinnamon.yml` 的触发路径包含 `docs/cinnamon-customization.md`，改这份文档会触发 CI。
+- CI 生成的 ISO 与本机构建不同（名字/版本由 env 覆盖），验证时别拿旧产物当新结果。
+
+---
+
+## J. 与 Ubuntu-Mini 的关键差异
+
+两个项目同源于 AnduinOS-2，但启动栈完全不同。**不要跨项目照搬脚本或术语**：
+
+| 维度 | Ubuntu-Mini | fedora-Mini |
+|---|---|---|
+| Live 启动 | casper + `boot=casper` | dracut + `dmsquash-live` + `root=live:CDLABEL=FEDORA_LIVE` |
+| initrd 重建点 | `make iso` 重建 casper initrd | `make iso` 从最终 rootfs 重建 dracut initrd |
+| 包缓存 | `/apt-cache` + `KEEP_DOWNLOADED_DEBS` | `dnf-cache/` + `KEEP_DOWNLOADED_RPMS` |
+| 账号 | 按该项目的 casper/livesys 机制 | `liveuser` 由自写的 systemd service 开机创建 |
+| 桌面安装 | apt 体系，可能触发 casper/dracut 冲突 | dnf 组/包；XFCE 要补齐弱依赖，肉桂要显式装 lightdm |
+| 引导修复 | 检查 `scripts/casper`、拒绝 dracut 文件 | 模板去 `rd.live.check`、自愈 `gcd*.efi` 与 `/boot/vmlinuz` |
+
+`iso-scan/filename` 是 Ubuntu loopback 场景的参数，本项目里**不要加**。
+
+---
+
+## K. CI 历史失败日志速查
+
+下表是本机/工作流实际出现过的报错原文（或关键片段）。**当前代码已修复**；若在日志里再次看到，先确认跑的是不是旧代码或旧 ISO，再按对应章节排查，不要从头重新推导。
+
+| 报错原文 / 关键片段 | 实际根因 | 已固化对策 | 详情 |
+|---|---|---|---|
+| `Complete!` 后出现 `[FAILED] XFCE installation did not complete. Check the dnf output above.` | dnf 248 个包其实全部装完；成功标记写在 chroot 内 `/root/.xfce-iso-test-marker`，`/root` 是 `0700 root:root`，宿主机普通用户 `builder` 无法 stat | 标记改到 `/var/tmp/.xfce-iso-test-marker`；上传步骤加 `if: always()` 和 `if-no-files-found: warn` | [I](#i-github-actions) |
+| `sudo: mkfs.ext4: command not found` → `make: *** [makefile:109: iso] Error 1` | `make iso` 不跑 `bootstrap`，CI 容器只装了 `sudo util-linux make`，缺 `e2fsprogs`（以及后续 lorax/xorriso 等） | CI 容器按 `makefile` 的 `DEPS` 补齐全部宿主依赖 | [D1](#d1-bootstrap-只在-make-里跑) |
+| 启动时 `Media check failed! We do not recommend using this medium` | Lorax 模板 `set default="1"` + `rd.live.check`；hybrid ISO 在 VirtualBox 里误校验 | 复制模板，默认项改 0，全模板树删除 `rd.live.check`，构建前断言 | [E1](#e1-默认启动项触发-media-check-failed) |
+| `dracut[E]: No '/dev/log' or 'logger' included for syslog logging` | 最小化 initrd 里没有 syslog 接收端 | **无害告警，不是失败原因**；不要为此改 initrd 或把 `quiet` 加回内核行 | [E2](#e2-去掉-quiet-后的-audit-刷屏) |
+| 启动到 `network-online.target` 后长时间无登录提示 | `dnf --installroot` 不应用 presets，`getty@tty1.service` 没启用 | mod 85 启用 `getty@tty1.service` 和 `serial-getty@ttyS0.service`；临时排查用 `systemd.unit=rescue.target` | [F3](#f3-到达-graphicaltarget-但没有任何登录提示假死) |
+| `fedora-base-login:` 提示被 `unit=... res=success` 刷屏 | 没有 auditd，内核 audit 事件回落到 printk；之前 `quiet` 掩盖了它 | 内核行追加 `audit=0 loglevel=4`，保留 systemd 状态 | [E2](#e2-去掉-quiet-后的-audit-刷屏) |
+| 有账号仍 `Login incorrect` | authselect 的 `system-auth` 是 `%ghost`，`dnf --installroot` 不生成；kickstart `authselect` 在 `--fs-image` 不执行 | mod 03 执行 `authselect select` 或回退手写 PAM，并强制 `pam_unix.so nullok` | [F2](#f2-登录失败-login-incorrect-即使密码对) |
+| XFCE 登录后 `Unable to contact settings server: Failed to execute child process "dbus-launch"` | `dbus-x11` 未装；`install_weak_deps=False` 不拉弱依赖 | 显式装 `dbus-x11 dbus-daemon dbus-tools` 并 `--global enable` 用户单元 | [G1](#g1-xfce最小化组会漏掉关键组件) |
+| 登录后弹 `XFCE PolicyKit Agent` 错误框 | 缺 `polkitd`，agent 注册失败 | 显式装 `polkit` + `xfce-polkit`，`systemctl enable polkit.service` | [G1](#g1-xfce最小化组会漏掉关键组件) |
+| 肉桂 ISO 启动后直接进文本控制台 | `lightdm` 没被当作依赖拉进来 | 显式 `dnf -y install lightdm`，并用 `autologin-session=cinnamon` | [G2](#g2-肉桂-cinnamon) |
+| 肉桂进桌面但窗口没标题栏 / 报 `Cri-3.0.typelib` 缺失 | 只装 `cinnamon`，缺 `muffin`/`cinnamon-session`/`cjs` 等核心包 | 显式列最小集合或走完整环境组；必要时 `dnf -y update` | [G2](#g2-肉桂-cinnamon) |
+| `dnf provides` 返回不同仓库的 NEVRA 导致事务被拒 | updates 与 fedora 仓库版本不一致（如 `6.8.4` vs `6.7.9^unstable`） | 只传包名给 `dnf install`，不传 NEVRA | [G2](#g2-肉桂-cinnamon) |
+| lmc 报 `No kernels found, cannot rebuild_initrds` | `dnf --installroot` 不跑 `kernel-install` `%post`，没有 `/boot/vmlinuz-*` | 从 `/lib/modules/<kver>/vmlinuz` 复制出 lorax 要的文件名 | [D4](#d4-initrd-与-efi-自愈不要优化掉) |
+| lmc 找不到 `EFI/BOOT` / `gcdx64.efi` | 签名加载器在独立 `grub2-efi-*-cdboot` 子包，`--installroot` 不会自动拉入 | mod 01 显式装；`ensure_live_gcd_efi()` 从官方包恢复，禁止用 `grub2-mkimage` 重建 | [D4](#d4-initrd-与-efi-自愈不要优化掉) |
+
+---
+
+## 交接检查清单
+
+在新机器上接手时按顺序确认：
+
+1. `git status --short` 干净；`git rev-list --left-right --count HEAD...origin/main` 为 `0 0`。
+2. 有权限位噪音先 `make fix-perms`，确认无真实内容改动再 `git checkout -- .`。
+3. 确认 `args.sh`：`TARGET_FEDORA_VERSION` 与需求一致；`KEEP_DOWNLOADED_RPMS=1`；需要 mod 看到的自定义配置写进文件而不是只 export。
+4. 确认宿主是 Fedora、普通用户 + 免密 sudo；先跑 `make bootstrap`。
+5. 确认 `makefile` 有 `chroot`、`iso` 目标；`make chroot`/`make iso` **不**依赖 bootstrap，依赖要手动齐。
+6. 确认 `build.sh` 中保留：`prepare_lorax_templates()` 的全模板树清理与断言、`rebuild_dracut_initrd_from_rootfs()`、`ensure_live_gcd_efi()`、`has_live_module()` 的完整输出抓取、`preserve_rpm_cache()` 在清理之前、`--resultdir` 预删除。
+7. 确认 `mods/03-live-account-mod/install.sh` 仍生成 PAM 栈和 `nullok`、开机创建 `liveuser`、不再有构建时 `fedora` 账号。
+8. 确认 `mods/85-cleanup-mod/install.sh` 启用了 getty 并禁用了 sshd。
+9. 定制 rootfs 后一定执行 `make iso`；只跑 `make chroot` 不会更新 ISO。
+10. 提交前避开 `new_building_os/`、`image/`、`fsimg/`、`dist/`、`lmc-result/`、`lorax-templates/`、`dnf-cache/`、`.workbuddy/`（没有 `.gitignore`，全靠人工检查）。
+11. 改动涉及桌面/CI 时，提交推送后重跑对应 workflow；本地验证要启动新 ISO，不要复用旧产物。
+
+---
+
+## 附：关键命令速查
+
+```bash
+# 同步
+git status --short
+git fetch origin
+git rev-list --left-right --count HEAD...origin/main
+git pull --ff-only origin main
+
+# 构建
+make bootstrap        # 宿主 Fedora 检查 + 安装依赖（只 make 会自动跑）
+make customize        # TUI 设置名称/版本/Fedora 版本/仓库
+make menuconfig       # TUI 细粒度编辑 args.sh
+make                  # 从头构建 rootfs + ISO
+make chroot           # 进 rootfs 定制；缺 rootfs 时先构建但不产 ISO
+make iso              # 从最终 rootfs 重建 initrd 并打包（改完必做）
+make clean            # 清理产物但保留 dnf-cache
+make fix-perms        # 恢复可执行位与 Unix 行尾
+
+# 自检
+grep -n 'KEEP_DOWNLOADED_RPMS\|TARGET_FEDORA_VERSION' args.sh
+grep -n 'rd.live.check\|set default' build.sh
+ls mods/*/install.sh
+bash -n build.sh && bash -n test/test-xfce-build.sh && bash -n test/test-cinnamon-build.sh
+
+# 验证 ISO 启动项
+sudo mount -o loop dist/*.iso /mnt
+grep -R 'rd.live.check\|set default' /mnt/boot/grub2/grub.cfg /mnt/EFI/BOOT/grub.cfg
+```

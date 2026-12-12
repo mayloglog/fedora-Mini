@@ -78,6 +78,7 @@ Most settings can also be provided as environment variables, which is how CI bui
 - test/ — end-to-end test scripts: test/test-xfce-build.sh (chroot → XFCE → make iso) and test/test-cinnamon-build.sh (chroot → Cinnamon → make iso).
 - docs/xfce-customization.md — pitfalls and notes for installing XFCE on the minimal rootfs.
 - docs/cinnamon-customization.md — full Cinnamon desktop install flow and notes.
+- docs/PITFALLS.zh-CN.md — Chinese handover guide: build/rootfs/boot/desktop/CI pitfalls and multi-machine workflow.
 - .github/workflows/build-iso.yml — automated ISO build on GitHub Actions.
 - .github/workflows/test-xfce.yml — runs the XFCE test and uploads the test ISO as an artifact.
 - .github/workflows/test-cinnamon.yml — runs the Cinnamon test and uploads the test ISO as an artifact.

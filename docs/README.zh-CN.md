@@ -77,6 +77,7 @@ Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提
 - test/ — 端到端测试脚本：test/test-xfce-build.sh（chroot → XFCE → make iso）和 test/test-cinnamon-build.sh（chroot → 肉桂 → make iso）。
 - docs/xfce-customization.md — 在最小 rootfs 上安装 XFCE 的踩坑与注意事项。
 - docs/cinnamon-customization.md — 完整肉桂桌面的安装流程与注意事项。
+- docs/PITFALLS.zh-CN.md — 中文交接手册：构建 / rootfs / 启动 / 桌面 / CI 踩坑与多机协作流程。
 - .github/workflows/build-iso.yml — GitHub Actions 自动构建。
 - .github/workflows/test-xfce.yml — 执行 XFCE 测试并把测试 ISO 作为构建产物输出。
 - .github/workflows/test-cinnamon.yml — 执行肉桂测试并把测试 ISO 作为构建产物输出。
