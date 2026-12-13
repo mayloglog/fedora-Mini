@@ -2,7 +2,7 @@
 
 > 适用对象：在多台机器上继续推进本项目的自己 / 协作者 / 其他 AI 开发助手。
 > 本文只记录**实际踩过的坑**与**当前代码中已固化的对策**，不重复 README 的基础用法。
-> 对应代码状态：`main` 分支 `ba2ab1a`（2026-12-11，`修改liveuser创建行为`），与 `origin/main` 同步（0/0）。
+> 对应代码状态：`main` HEAD `0258771`（2026-12-13），与 `origin/main` 同步（0/0）。`ba2ab1a`（2026-12-11）之后的提交只改了 README 和本文，构建脚本未变。
 > 仓库：`https://github.com/mayloglog/fedora-Mini.git`，分支 `main`。
 
 ---
@@ -17,6 +17,7 @@
 | TUI 看不清、按钮焦点没提示 | whiptail/newt | [C. TUI / 交互](#c-tui--交互) |
 | `make chroot` 不出 ISO、改动没进镜像 | 命令语义 | [D. 构建命令语义](#d-构建命令语义) |
 | 宿主缺 `mkfs.ext4` / `lorax` 等 | 依赖 | [D1](#d1-bootstrap-只在-make-里跑) |
+| `moddep.lst` / `iproute2` / GPG key 找不到 | 包名与路径 | [D5](#d5-早期-rootfs-引导的三个包名--路径坑12-09-白天修复) |
 | 启动时 `Media check failed` | Lorax 模板 | [E. ISO 启动与 Lorax 模板](#e-iso-启动与-lorax-模板) |
 | 启动到图形但无登录提示 / audit 刷屏 | rootfs 服务 | [F. rootfs 与服务](#f-rootfs-与服务) |
 | 账号密码都对却 `Login incorrect` / liveuser 看不到 | PAM / Live 用户 | [F1](#f1-live-账号开机创建而不是构建时创建) |
@@ -24,6 +25,7 @@
 | 肉桂窗口没标题栏 / `Cri-3.0.typelib` | 肉桂 | [G2](#g2-肉桂-cinnamon) |
 | RPM 重复下载、`make clean` 丢缓存 | 缓存 | [H. RPM 缓存与清理](#h-rpm-缓存与清理) |
 | CI 上能过本机不能过 / 反过来 | CI | [I. GitHub Actions](#i-github-actions) |
+| 发布 ISO 到 Releases / asset 超 2 GiB / 同 tag 重跑 | 发版 CI | [I2. 发版工作流 release-iso.yml](#i2-发版工作流-release-isoyml) |
 | 不要照搬 Ubuntu-Mini 的做法 | 项目差异 | [J. 与 Ubuntu-Mini 的关键差异](#j-与-ubuntu-mini-的关键差异) |
 | 看到历史报错原文，想知道修没修 | 失败日志速查 | [K. CI 历史失败日志速查](#k-ci-历史失败日志速查) |
 | AI 执行时的行为约束 | 协作规则 | [给 AI 开发助手的硬性规则](#给-ai-开发助手的硬性规则) |
@@ -162,6 +164,14 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 - `has_live_module()` 先抓完整 `lsinitrd -m` 输出再 grep：因为脚本开了 `pipefail`，用 `grep -q` 会让 `lsinitrd` 收到 SIGPIPE，导致明明找到了模块却判失败。不要改回 `grep -q`。
 - 若 `lsinitrd` 无法确认但 `dracut --list-modules` 有 `dmsquash-live`，只警告不阻断（lorax 会再生成一次）；只有模块压根没装才失败。
 
+### D5. 早期 rootfs 引导的三个包名 / 路径坑（12-09 白天修复）
+
+这几条是 12-09 白天在另一台机器上连续修出来的，当前代码已固化，别改回去：
+
+- **GPG key 路径变了**：新版 Fedora repo 的 `gpgkey` 指向 `/usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-$releasever-primary`，旧的 `/etc/pki/rpm-gpg/` 路径不再自带。必须安装 `distribution-gpg-keys`，并建兼容软链把 key 从新路径链回 `/etc/pki/rpm-gpg/`（否则 host 侧 dnf 建缓存时 key 找不到）。
+- **包名是 `iproute` 不是 `iproute2`**：Fedora 里提供 `ip` 命令的包叫 `iproute`，写 `iproute2` 会装不上。
+- **BIOS 引导必须有 `grub2-pc`**：lorax 的 `x86.tmpl` 用 `grub2-mkimage -d <imgutils>/usr/lib/grub/i386-pc` 生成 Eltorito 镜像，而模块是从 rootfs 拷出来的。没有 `grub2-pc`（→ `grub2-pc-modules`）会报 `cannot open .../i386-pc/moddep.lst`。`mods/01` 按 `TARGET_ARCH` 选引导包（`x86_64`: `grub2-pc grub2-efi-x64 shim-x64`；`aarch64`: `grub2-efi-aa64 shim-aa64`）。
+
 ---
 
 ## E. ISO 启动与 Lorax 模板
@@ -287,14 +297,28 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 
 ## I. GitHub Actions
 
-- 三个 workflow：`build-iso.yml`（基础 ISO）、`test-xfce.yml`、`test-cinnamon.yml`。测试在 `ubuntu-latest` 上用 `docker run --privileged` 启动 `fedora:<version>` 容器，因为 chroot 挂载和 livemedia-creator 需要 `CAP_SYS_ADMIN`。
-- 容器内创建普通用户 `builder`（免密 sudo），把整个工作区挂到 `/workspace`，`chown -R builder:builder`，再 `su -p builder -c 'bash test/test-*.sh'`。
-- 依赖：容器初始化必须自己装 D 节那份完整依赖清单；`make iso` 不走 bootstrap。
+### I1. 四个 workflow 与共同点
+
+- 四个 workflow：`build-iso.yml`（基础 ISO）、`test-xfce.yml`、`test-cinnamon.yml`、`release-iso.yml`（手动发版，见 I2）。测试/build 都在 `ubuntu-latest` 上用 `docker run --privileged` 启动 `fedora:<version>` 容器，因为 chroot 挂载和 livemedia-creator 需要 `CAP_SYS_ADMIN`。
+- 容器内创建普通用户 `builder`（免密 sudo），把整个工作区挂到 `/workspace`，`chown -R builder:builder`，再 `su -p builder -c 'bash test/test-*.sh'`（或 `make bootstrap && make`）。
 - 环境变量通过 `docker run -e` 传入（`TARGET_*`、`SQUASHFS_COMPRESSION`、`CI=1`、`ALLOW_CROSS_VERSION_BUILD=1`），见 D4 的传参限制。
 - 成功判定靠 rootfs 里的标记文件，**必须写在 `/var/tmp`**（测试用 `/var/tmp/.xfce-iso-test-marker`、`.cinnamon-iso-test-marker`）：`/root` 是 `0700 root:root`，普通用户 `builder` 在宿主机无法 stat。
-- 上传步骤用 `if: always()` + `if-no-files-found: warn`，失败时也要能拿到日志；产物只保留 1 天。
+- **上传策略不同，别照抄**：`test-xfce.yml` / `test-cinnamon.yml` 用 `if: always()` + `if-no-files-found: warn`，失败时也要能拿到日志和部分产物；`build-iso.yml` 用 `if-no-files-found: error` 且没有 `if: always()`，产物缺失即失败、失败时不上传，排查只能看步骤日志。所有 Actions artifact 产物都只保留 1 天。
 - `test-cinnamon.yml` 的触发路径包含 `docs/cinnamon-customization.md`，改这份文档会触发 CI。
 - CI 生成的 ISO 与本机构建不同（名字/版本由 env 覆盖），验证时别拿旧产物当新结果。
+
+### I2. 发版工作流 release-iso.yml
+
+这个 workflow 是 2026-12-10 新增的，容易漏看：
+
+- **只支持手动触发** `workflow_dispatch`，三个输入：`fedora_version`（默认 45）、`compression`（`xz` / `zstd` / `gzip`，默认 xz）、`release_tag`（留空则自动生成 `fedora-minimal-<版本>-ci-<run>`）。不会在 push 时跑，避免刷屏 Releases 页面。
+- 目的是把 ISO 作为 **GitHub Release asset** 发布，绕开 Actions artifact 存储配额。`permissions: contents: write`，用仓库自带的 `secrets.GITHUB_TOKEN` 即可；**不需要个人 token**，更不要把 token 写进任何文件。
+- **单个 Release asset 必须小于 2 GiB**：发布前有 `stat` guard，达到或超过 `2147483648` 字节直接 `::error::` 退出。超限时先排查 rootfs 里是否装入了非必要的大包，再比较不同压缩选项的产物大小；不要删掉这个检查。
+- 同 tag 重跑用 `gh release upload ... --clobber` 覆盖旧 asset，不会因 tag 已存在而失败；tag 不存在时 `gh release create` 自动创建。
+- `concurrency` 组是 `fedora-mini-release-${{ github.ref }}`、`cancel-in-progress: false`：**上传中途不要取消运行**，否则会留下半截 Release。
+- **构建路径与测试 workflow 不同**：release 容器里只装 `sudo util-linux make`，随后执行 `make bootstrap && make`（bootstrap 自动装全依赖）；测试 workflow 手工装完整依赖清单、跑 `make chroot` + `make iso`，不走 bootstrap。改依赖时要同时检查两条路径。
+- RPM 缓存 key 基于 `args.sh`、`minimal.ks`、`mods/**/install.sh`、`mods/install_all_mods.sh` 的 hash；改这些文件会换缓存 key。
+- Release asset 没有 artifact 的 1 天保留期，删除 Release/tag 才会消失；验证发版产物要用 `gh release view <tag>` 拿到的 URL，不要用 Actions 产物链接。
 
 ---
 
@@ -335,6 +359,8 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 | `dnf provides` 返回不同仓库的 NEVRA 导致事务被拒 | updates 与 fedora 仓库版本不一致（如 `6.8.4` vs `6.7.9^unstable`） | 只传包名给 `dnf install`，不传 NEVRA | [G2](#g2-肉桂-cinnamon) |
 | lmc 报 `No kernels found, cannot rebuild_initrds` | `dnf --installroot` 不跑 `kernel-install` `%post`，没有 `/boot/vmlinuz-*` | 从 `/lib/modules/<kver>/vmlinuz` 复制出 lorax 要的文件名 | [D4](#d4-initrd-与-efi-自愈不要优化掉) |
 | lmc 找不到 `EFI/BOOT` / `gcdx64.efi` | 签名加载器在独立 `grub2-efi-*-cdboot` 子包，`--installroot` 不会自动拉入 | mod 01 显式装；`ensure_live_gcd_efi()` 从官方包恢复，禁止用 `grub2-mkimage` 重建 | [D4](#d4-initrd-与-efi-自愈不要优化掉) |
+| `cannot open .../i386-pc/moddep.lst` | rootfs 缺 `grub2-pc`（→ `grub2-pc-modules`），lorax 从 rootfs 拷 BIOS 模块时失败 | mod 01 按 `TARGET_ARCH` 装对应引导包 | [D5](#d5-早期-rootfs-引导的三个包名--路径坑12-09-白天修复) |
+| 装 `iproute2` 报找不到包 / dnf key 找不到 | Fedora 包名是 `iproute`；GPG key 已迁到 `/usr/share/distribution-gpg-keys` | 用 `iproute`；装 `distribution-gpg-keys` 并建 `/etc/pki/rpm-gpg` 兼容软链 | [D5](#d5-早期-rootfs-引导的三个包名--路径坑12-09-白天修复) |
 
 ---
 
@@ -352,7 +378,8 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 8. 确认 `mods/85-cleanup-mod/install.sh` 启用了 getty 并禁用了 sshd。
 9. 定制 rootfs 后一定执行 `make iso`；只跑 `make chroot` 不会更新 ISO。
 10. 提交前避开 `new_building_os/`、`image/`、`fsimg/`、`dist/`、`lmc-result/`、`lorax-templates/`、`dnf-cache/`、`.workbuddy/`（没有 `.gitignore`，全靠人工检查）。
-11. 改动涉及桌面/CI 时，提交推送后重跑对应 workflow；本地验证要启动新 ISO，不要复用旧产物。
+11. 改动涉及桌面/CI 时，提交推送后重跑对应 workflow；本地验证要启动新 ISO，不要复用旧产物。改宿主依赖时同时检查测试 workflow（手工装依赖）与 `release-iso.yml`（走 `make bootstrap`）两条路径。
+12. 需要发版时手动触发 `release-iso.yml`：确认 ISO 小于 2 GiB、`release_tag` 正确；同 tag 重跑会 `--clobber` 覆盖，上传中途不要取消。
 
 ---
 
