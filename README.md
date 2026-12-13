@@ -6,6 +6,8 @@ Fedora Mini aims to let ordinary users produce a small Fedora Live ISO with as f
 
 If you prefer to customize an Ubuntu system, see my other project [Ubuntu-Mini](https://github.com/mayloglog/Ubuntu-Mini).
 
+If you prefer an Arch/Manjaro base, see my other project [arch-mini](https://github.com/mayloglog/arch-mini).
+
 ## Requirements
 
 - A Fedora host (other distributions are refused).
