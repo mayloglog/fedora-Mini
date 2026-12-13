@@ -2,7 +2,7 @@
 
 > Language / 语言: English | [中文](docs/README.zh-CN.md)
 
-Fedora Mini aims to produce a small Fedora Live ISO as a clean starting point for customization with the Fedora-enabled [Cubic-fedora](https://github.com/mayloglog/cubic_fedora) fork or directly in chroot. It is derived from AnduinOS-2 and rebuilt on Fedora's native toolchain.
+Fedora Mini aims to let ordinary users produce a small Fedora Live ISO with as few commands as possible. It provides a clean starting point for customization with the Fedora-enabled [Cubic-fedora](https://github.com/mayloglog/cubic_fedora) fork or directly in chroot, and is especially useful for users who want to build their own Linux and generate an installable ISO for batch deployment. It is derived from AnduinOS-2 and rebuilt on Fedora's native toolchain.
 
 If you prefer to customize an Ubuntu system, see my other project [Ubuntu-Mini](https://github.com/mayloglog/Ubuntu-Mini).
 
