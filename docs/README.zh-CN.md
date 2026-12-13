@@ -3,9 +3,8 @@
 > 语言 / Language: [English](../README.md) | 中文
 
 Fedora Mini 的目标是为了让普通用户、用最少的命令也可以轻松产出一个小巧的 Fedora Live ISO，作为使用支持 Fedora 的 [Cubic-fedora](https://github.com/mayloglog/cubic_fedora) 分支定制或者直接在chroot中定制的干净起点，特别适合于想要自己定制Linux，并生成可安装ISO用于批量部署的用户。它派生自 AnduinOS-2，改用 Fedora 原生工具链构建。
-如果你更喜欢定制Ubuntu系统，可以使用我的另一个项目[Ubuntu-Mini](https://github.com/mayloglog/Ubuntu-Mini) 。
+如果你更喜欢定制Ubuntu或Arch/Manjaro系统，可以使用我的另两个项目[Ubuntu-Mini](https://github.com/mayloglog/Ubuntu-Mini) 或[arch-mini](https://github.com/mayloglog/arch-mini)  。
 
-如果你更喜欢定制 Arch/Manjaro 系统，可以使用我的另一个项目 [arch-mini](https://github.com/mayloglog/arch-mini)。
 
 ## 要求
 
