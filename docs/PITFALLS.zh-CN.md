@@ -28,6 +28,7 @@
 | 发布 ISO 到 Releases / asset 超 2 GiB / 同 tag 重跑 | 发版 CI | [I2. 发版工作流 release-iso.yml](#i2-发版工作流-release-isoyml) |
 | 不要照搬 Ubuntu-Mini 的做法 | 项目差异 | [J. 与 Ubuntu-Mini 的关键差异](#j-与-ubuntu-mini-的关键差异) |
 | 看到历史报错原文，想知道修没修 | 失败日志速查 | [K. CI 历史失败日志速查](#k-ci-历史失败日志速查) |
+| 本机没 Fedora / Cubic 定制 / `bash -n` 抓不到的坑 | 本机历史 | [L. 本机开发踩坑补充](#l-本机开发踩坑补充windows-宿主) |
 | AI 执行时的行为约束 | 协作规则 | [给 AI 开发助手的硬性规则](#给-ai-开发助手的硬性规则) |
 
 ---
@@ -361,6 +362,61 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 | lmc 找不到 `EFI/BOOT` / `gcdx64.efi` | 签名加载器在独立 `grub2-efi-*-cdboot` 子包，`--installroot` 不会自动拉入 | mod 01 显式装；`ensure_live_gcd_efi()` 从官方包恢复，禁止用 `grub2-mkimage` 重建 | [D4](#d4-initrd-与-efi-自愈不要优化掉) |
 | `cannot open .../i386-pc/moddep.lst` | rootfs 缺 `grub2-pc`（→ `grub2-pc-modules`），lorax 从 rootfs 拷 BIOS 模块时失败 | mod 01 按 `TARGET_ARCH` 装对应引导包 | [D5](#d5-早期-rootfs-引导的三个包名--路径坑12-09-白天修复) |
 | 装 `iproute2` 报找不到包 / dnf key 找不到 | Fedora 包名是 `iproute`；GPG key 已迁到 `/usr/share/distribution-gpg-keys` | 用 `iproute`；装 `distribution-gpg-keys` 并建 `/etc/pki/rpm-gpg` 兼容软链 | [D5](#d5-早期-rootfs-引导的三个包名--路径坑12-09-白天修复) |
+
+---
+
+## L. 本机开发踩坑补充（Windows 宿主）
+
+> 本章由**本机 2026-12-03～12-11 的开发日志**补充。A～K 由另一台机器在 12-13 整理，已覆盖绝大多数构建/CI 坑；这里只收录本机特有、正文尚未成段记录的部分。
+> 本机代码状态：`HEAD c344bb0`，与 `origin/main` 同步（0/0），下文涉及的修复均已提交推送。文档开头标注的 `0258771` 是 A～K 作者写文档时的状态，之后本仓库又有一次 `Update PITFALLS.zh-CN.md` 和两次 `Add files via upload`，不必按它回退。
+
+### L0. 本机最大的限制：没有 Fedora 构建机
+
+本机是 **Windows + Git Bash**，工作区在 `D:\GitHub\fedora-Mini`。这里跑不了 `dnf`、`build.sh`、`livemedia-creator`、chroot mount，`make` 根本无法执行。因此：
+
+- 本机 AI 能做的验证只有静态项：`bash -n`、把内嵌 heredoc 提取出来单独 `bash -n`、YAML 解析、stub 测试、静态 call-tree 检查。
+- **实际构建与启动验证由用户在 Fedora 机器或 GitHub Actions 上完成**。不要声称"已验证构建成功"；验证到哪一步就如实说到哪一步。
+- 用户明确说过"跳过测试，我自己来测试"：不要擅自跑 `make`，本机也跑不起来。
+
+### L1. Cubic 定制工作流与 `/etc/skel` 的认知转变
+
+用户的主工作流之一是**用 fork `cubic_fedora` 直接在生成好的 ISO 上定制**，而不是纯 `make chroot`。这条路线上踩过的坑：
+
+- **旧模型**（`ba2ab1a` 之前，用户 `fedora` 在构建时由 `useradd -m` 创建）：`/etc/skel` 只在 `useradd -m` 那一刻复制**一次**。之后往 skel 放文件、或删除家目录再重建，`/home/fedora` 都不会重新填充——Ubuntu/casper 每次开机重建 live 用户才有"skel 每次生效"的效果。当时正确做法是**直接把 dotfiles / `.config` 拷进 `/home/fedora` 并 `chown fedora:fedora`**。
+- **新模型**（`ba2ab1a` 之后，`liveuser` 开机由 `create-live-user.service` 创建）：家目录每次开机从 `/etc/skel` 现造，所以现在往 skel 放定制文件**会生效**。不要用旧模型的"skel 无效"经验去判断新镜像。
+- 判断镜像属于哪种模型：在 Cubic chroot 里 `id liveuser`——**能查到**是旧镜像（构建时建账号、**skel 无效**）；**查不到**是新镜像（开机建账号、**skel 生效**）。
+- 图形设置的两个老坑仍然成立：`~/.config/dconf/user` 是**二进制 GVariant 库**，整文件拷贝属主不对时会被忽略，可靠做法是源机 `dconf dump / > cfg.ini`、目标 `dconf load / < cfg.ini`；SELinux enforcing 时拷进去的文件可能读不到，需要 `restorecon -RF /home/<user> /etc/skel`。
+
+### L2. 三类 `bash -n` 抓不到、只在运行时炸的坑
+
+1. **函数名拼写不一致**：`build.sh` 定义的是 `unmount_live_root`，但三处调用写成了 `umount_live_root`，一路跑到打包阶段才报 `umount_live_root: command not found`。`bash -n` 不检查"未定义函数"，改完函数名必须全仓 `grep` 调用点核对。
+2. **内嵌 heredoc 的反斜杠转义**：生成脚本用的 quoted heredoc 里，换行前多写了一个字面反斜杠（两个 `\\`），生成出来的脚本把 `\` 当成命令执行。外层 `bash -n build.sh` **只校验 heredoc 语法、不校验生成出的内容**，必须把 heredoc 抽出来单独 `bash -n`：
+
+   ```bash
+   sed -n '/^cat > \/usr\/local\/sbin\/create-live-user/,/^EOF$/p' \
+     mods/03-live-account-mod/install.sh | sed '1d;$d' | bash -n
+   ```
+
+3. **`sudo chroot` 丢环境变量**：CI 里选了 Fedora 45，但 mod 里 `TARGET_FEDORA_VERSION` 报 43（`args.sh` 默认值），看起来像配置没生效。根因是 `sudo chroot` / `chroot` 不继承调用者的环境变量。对策是 `apply_mods()` 用 `/usr/bin/env VAR=...` 显式传入 `TARGET_FEDORA_VERSION` / `TARGET_NAME` / `TARGET_BUSINESS_NAME` / `TARGET_BUILD_VERSION`（正文 F4 记了传参限制，这里补的是根因）；别去改 `args.sh` 默认值。
+
+### L3. `make iso` 后再进 chroot：先恢复 `resolv.conf`
+
+`cleanup_live_image()` 会从 rootfs 删掉 `/etc/resolv.conf`（连同日志、`/tmp`、history、SSH host key、`localtime`）。所以 `make iso` 之后若再 `make chroot` 进去装包，**dnf 没有 DNS**。端到端测试脚本因此在 chroot 前显式把宿主 `resolv.conf` 拷回 rootfs；手工定制时同样要先恢复。正文 H 只记了"清理时会删"，这里补的是它对后续定制的影响。
+
+### L4. EFI 引导文件的弯路：先自建 unsigned，后改用 `cdboot` 子包
+
+排查 `EFI/BOOT` 缺失时，本机一开始想用 `grub2-mkimage` 自建一个**未签名**的 `gcdx64.efi`，方向错了。网页遇到 bot challenge，按规则停下，由用户手动提供 `grub2.spec.txt`、SRPM 和 src.fedoraproject.org 页面；从 SRPM 的 `grub.macros` 才确认：官方 `gcdx64.efi` 带 `--sbat` / `memdisk.squashfs` 并经 pesign 签名，打包在独立的 **`grub2-efi-x64-cdboot`** 子包里，不是 `grub2-efi-x64` 的依赖。教训：需要官方签名引导文件时**先查现成子包**，别自建——自建会丢签名、完整模块集和 SBAT，Secure Boot 过不了。正文 D4 记了最终对策，这里补的是"曾走的弯路 + bot challenge 时让用户手动贴资料"这段过程。
+
+### L5. lorax 45 没有 `--squashfs_args`
+
+早期按旧资料给 `livemedia-creator` 传 `--squashfs_args`，lmc 直接拒绝。lorax 45 的压缩只由 `--compression`（默认已是 `xz`）和 `--compress-arg` 控制。现在 `squashfs_args_if_supported()` 只检测并传 `--compression`，把 xz 显式化；`args.sh` 与 CI 默认值也统一为 xz。别再把 `--squashfs_args` 加回去。
+
+### L6. 本机协作习惯（接手时容易忽略）
+
+- **用户会直接手改文件**（README、`docs/cinnamon-customization.md`、`build-iso.yml` 的 `retention-days` 等）。改动前先读当前内容、保留手动编辑，**不要整文件覆盖**；曾出现手改的 `rpm -e --nodeps` 步骤被覆盖的风险，已刻意保留。
+- README 已拆成根 `README.md`（纯英文）+ `docs/README.zh-CN.md`（中文）。同步手改要**双向更新**，并检查中文文档里 `LICENSE` 的相对路径 `../LICENSE`（文件移进了 `docs/`）。
+- 本机多次出现"改动未提交/未推送"状态；接手时以 `git status` 为准，别假设已推送。
+- 网络实况：`github.com` 可达，但 `raw.githubusercontent.com` / `jsdelivr` 被阻。按硬性规则第 2 条，**停下把原样 URL 发给用户手动打开并贴回内容**，不要用猜测或擅自换源替代。
 
 ---
 
