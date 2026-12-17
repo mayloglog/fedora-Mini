@@ -151,6 +151,309 @@ dnf -y install fcitx5 fcitx5-chinese-addons fcitx5-configtool  # Fcitx5 中文�
 
 > 上表里标"若源里有"的包（`lightdm-settings`、`drawing`）在 Fedora 各版本收录情况会变，先 `dnf info <包名>` 确认；装不上就跳过，不影响桌面。常用的图形前端/工具都在官方源，不需要像 Arch 那样配 AUR 助手。
 
+## 首次启动设置（Linux Mint OEM 安装的实现方式与自实现）
+
+很多"预装系统"的场景希望：装好系统后**不建真实用户**，交付给最终用户时让对方**第一次开机自己设置用户名、密码、语言和主机名**。Linux Mint 的 "OEM install (for manufacturers)" 就是干这个的。本节先讲清它的实现原理，再给一套在本项目 rootfs 上自己实现的办法。
+
+### Mint OEM 是怎么实现的
+
+Mint 的 OEM 安装分两个阶段，靠"一个临时账号 + 一个开机向导 + 一个完成状态"三者配合：
+
+1. **安装阶段（厂商做）**：Ubiquity 以 OEM 模式装系统，只创建一个临时用户 `oem`（自动登录），**不创建最终用户**。装完重启直接进 `oem` 桌面。厂商可在此时装驱动、升级、加软件——但**系统级改动才保留**，`/home/oem` 里的东西不会带给最终用户，想定制新用户家目录要用 `/etc/skel`（Mint 官方发行说明明确写了这点）。
+2. **首次启动（最终用户做）**：`oem` 会话每次启动都会自动运行 "Initial Setup" 向导。它其实是 `/usr/bin/oem-config`（一个设置 `GDK_SCALE` 的小 shell wrapper），内部执行 `python3 -tt /usr/lib/live-installer/main.py --oem-config`——即调用安装器 `live-installer` 的 OEM 配置模式。向导收集：语言、键盘布局、真名、登录名、密码、计算机名、是否加密家目录。
+3. **收尾**：向导用收集到的信息 `useradd` 建真实用户（UID 1000）、`chpasswd` 设密码、加进各用户组，然后 `userdel` 删掉 `oem` 用户，重启进正常系统。"Inventory 已完成"的状态由系统记住，之后不再弹向导。
+
+要点：**OEM 不是什么特殊内核或安装技术，本质就是"临时用户 + autologin + 一段开机自动运行的配置脚本 + 完成标记"**。所以极简系统完全可以自己搭一套。
+
+### 与本项目的对应关系
+
+| Mint OEM | fedora-Mini 对应 |
+|---|---|
+| 临时 `oem` 用户 | 开机由 `create-live-user.service` 创建的 `liveuser`（空密码、wheel/autologin 组） |
+| `oem` 会话 autologin | `/etc/lightdm/lightdm.conf.d/50-autologin.conf` 里的 `autologin-user=liveuser` |
+| `/etc/skel` 定制新用户家目录 | 同样机制（家目录每次开机从 `/etc/skel` 复制） |
+| `oem-config` 向导 | 下面自实现的 `/usr/local/sbin/oem-firstboot`（用 `zenity` 弹图形对话框） |
+| "向导未完成就每次弹" | 完成标记 `/etc/.oem-firstboot-done`，不存在则运行 |
+| PAM 允许空密码登录临时用户 | mod 03 已给 `system-auth` / `password-auth` 加 `nullok` |
+
+### 前提：只适用于装到磁盘后的持久系统
+
+fedora-Mini 的 ISO 是只读 squashfs + 内存 overlay：在 **Live ISO 里**建的账号、写的标记，**重启全部丢失**。OEM 首次设置针对的是**把系统装到磁盘之后**的第一次启动——那时 `/` 是 ext4/btrfs，改动才持久。下面脚本会先检测 `/` 的文件系统类型，在 Live overlay 会话里直接退出，因此把它固化进 ISO 也不会误触发。
+
+### 实现步骤（在装好的系统里执行，或在 `make chroot` 中固化后打包）
+
+**第 1 步：装向导依赖**（`zenity` 提供图形输入框，Fedora 45 官方源有；已装 Cinnamon 则 GTK 依赖齐备）：
+
+```bash
+dnf -y install zenity
+```
+
+**第 2 步：写两个脚本**——一个 root 端做实际改动（`oem-apply`），一个在 `liveuser` 会话里弹图形向导并收集信息（`oem-firstboot`）。拆成两段是为了让 root 部分从 stdin 读数据，既避免密码进命令行，又避开 heredoc 套 herestring 的坑。
+
+先写 root 端（保存为 root 所有、仅 root 可读）：
+
+```bash
+cat > /usr/local/sbin/oem-apply <<'APPLY'
+#!/bin/bash
+# 以 root 运行：从 stdin 依次读 6 行 realname/username/password/hostname/timezone/language
+set -e
+IFS= read -r realname; IFS= read -r username; IFS= read -r pass1
+IFS= read -r hostname; IFS= read -r timezone; IFS= read -r language
+
+id "$username" >/dev/null 2>&1 || useradd -m -c "$realname" -G wheel "$username"
+
+# 密码经 stdin 传给 chpasswd：绝不拼进 shell 字符串，避免特殊字符（引号、句点）出错。
+printf '%s:%s\n' "$username" "$pass1" | chpasswd
+
+[ -n "$hostname" ] && hostnamectl set-hostname "$hostname" || true
+[ -n "$timezone" ] && timedatectl set-timezone "$timezone" || true
+if [ "$language" = "zh" ]; then
+    dnf -y install langpacks-zh_CN >/dev/null 2>&1 || true
+    printf 'LANG=zh_CN.UTF-8\n' > /etc/locale.conf
+fi
+
+# 关掉临时用户：否则下次开机 create-live-user.service 又会把它建回来。
+systemctl disable --now create-live-user.service >/dev/null 2>&1 || true
+rm -f /etc/lightdm/lightdm.conf.d/50-autologin.conf
+userdel -r liveuser >/dev/null 2>&1 || true
+
+touch /etc/.oem-firstboot-done
+/usr/bin/systemctl reboot
+APPLY
+chmod 0700 /usr/local/sbin/oem-apply
+```
+
+再写图形向导（`liveuser` 会话里运行，对话框由它提供显示环境；提权走免密 sudo，把收集到的数据用管道喂给 `oem-apply`）：
+
+```bash
+cat > /usr/local/sbin/oem-firstboot <<'SCRIPT'
+#!/bin/bash
+# 首次启动设置向导：临时 liveuser 会话里自动运行，完成后建真实用户并收尾。
+set -e
+
+MARK=/etc/.oem-firstboot-done
+[ -e "$MARK" ] && exit 0
+
+# 只在装到磁盘的持久系统上跑；Live ISO 的 RAM overlay 里直接跳过。
+root_fs=$(findmnt -no FSTYPE / 2>/dev/null || true)
+case "$root_fs" in
+    overlay|squashfs|tmpfs) exit 0 ;;
+esac
+
+ask() { zenity --entry --title="Initial Setup" --text="$1" 2>/dev/null || true; }
+
+realname=$(ask "Your name (e.g. Zhang San):")
+username=$(ask "Username (lowercase letters/digits, e.g. zhangsan):")
+[[ "$username" =~ ^[a-z_][a-z0-9_-]*$ ]] || {
+    zenity --error --text="Invalid username. Use lowercase letters, digits, - or _." 2>/dev/null || true
+    exit 1
+}
+pass1=$(zenity --password --title="Initial Setup" --text="Choose a password:" 2>/dev/null || true)
+pass2=$(zenity --password --title="Initial Setup" --text="Confirm password:" 2>/dev/null || true)
+[ -n "$pass1" ] && [ "$pass1" = "$pass2" ] || {
+    zenity --error --text="Passwords do not match or are empty." 2>/dev/null || true
+    exit 1
+}
+hostname=$(ask "Computer name (e.g. mypc):")
+timezone=$(ask "Timezone (e.g. Asia/Shanghai; leave blank to skip):")
+language=$(ask "Language: type 'zh' for Chinese, anything else for English:")
+
+# 用管道把 6 个值按行传给 root 端脚本；-n 保证不弹密码提示（liveuser 免密 sudo）。
+printf '%s\n' "$realname" "$username" "$pass1" "$hostname" "$timezone" "$language" \
+    | sudo -n /usr/local/sbin/oem-apply
+SCRIPT
+chmod 0755 /usr/local/sbin/oem-firstboot
+```
+
+关键点：
+- **密码不落盘、不进命令行**：真名/用户名/密码等经 stdin 管道传给 `oem-apply`，`chpasswd` 也从 stdin 读。Mint 27 beta 的 issue #242 就是因为向导把真名/密码拼进 shell 字符串，导致真名含引号时 `useradd` 失败、密码以句点结尾被拒——这里从根上避开。
+- **不要写成 `sudo -n bash -s <<EOF <<<"..."`**：heredoc 和 herestring 同时重定向 stdin，后者会覆盖前者，`bash -s` 收到的会是数据而非脚本体，脚本根本不执行。必须用上面"独立脚本文件 + 管道"的写法。
+- **必须禁用 `create-live-user.service` 并删掉 autologin drop-in**：只 `userdel liveuser` 不够，下次开机它会被服务重新创建并继续自动登录。
+- 真实用户加进 `wheel`，用**自己的密码** sudo（Fedora 默认 sudoers 的 `%wheel` 需要密码），符合"交付后由用户掌控"的预期。
+
+**第 3 步：让向导在 `liveuser` 桌面会话自动弹出**。用 XDG autostart（`liveuser` 的家目录是从 `/etc/skel` 复制的，放这里即可）：
+
+```bash
+mkdir -p /etc/skel/.config/autostart
+cat > /etc/skel/.config/autostart/oem-firstboot.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Initial Setup
+Exec=/usr/local/sbin/oem-firstboot
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+EOF
+```
+
+因为 `/` 是持久磁盘且 `liveuser` 每次从 skel 重建家目录，这个 autostart 项在 OEM 阶段每次开机都会出现；向导完成后写了 `/etc/.oem-firstboot-done`，脚本第一行检测后直接退出，不再弹。
+
+**第 4 步：交付前测试 / 重做**。在装好的系统里重跑向导（模拟最终用户）：
+
+```bash
+rm -f /etc/.oem-firstboot-done          # 清掉完成标记
+systemctl enable --now create-live-user.service   # 恢复 liveuser 自动创建
+cat > /etc/lightdm/lightdm.conf.d/50-autologin.conf <<'EOF'
+[Seat:*]
+autologin-user=liveuser
+autologin-user-timeout=0
+autologin-session=cinnamon
+EOF
+reboot
+```
+
+若要**固化进 ISO**（让从这个 ISO 装出的系统自带 OEM 首次设置），在 `make chroot` 里执行上面第 1～3 步再 `make iso`；脚本内的 Live overlay 检测会保证 ISO 本身启动时不会误弹向导。
+
+### 与 Mint OEM 的差异（如实说明）
+
+- **不做家目录加密**：Mint 向导可选项 `Encrypt your home folder`（ecryptfs/LUKS），本方案未实现；需要时自行配置，别当成"少了一步就是 bug"。
+- **向导是 shell + zenity**，不是 Mint 的 Python `live-installer` GUI；字段也少（无键盘布局、无加密），够用且依赖极小。
+- **Mint 的 `/home/oem` 改动不保留**：本项目同理，`liveuser` 家目录每次从 skel 重建，定制请改 `/etc/skel`，别改 `/home/liveuser`。
+- **完成标记是文件**：Mint 靠安装器状态判断，这里用 `/etc/.oem-firstboot-done`，语义一致、便于重做。
+
+## 在定制 ISO 中加入官方安装器（Anaconda）与 OEM 安装
+
+上一节的做法**不装官方安装器**：ISO 只把系统写到磁盘，首启设置靠自写的 `zenity` 向导。本节讲另一条路线——把 Fedora 官方安装器 **Anaconda** 放进 ISO，让最终用户走一遍真正的安装界面，并用官方的 **Initial Setup**（kickstart 的 `firstboot`）实现 OEM 首启设置。两条路线都能达成 OEM，但**不要同时启用两套首启向导**（`initial-setup.service` 和 `oem-firstboot.desktop` 二选一，否则开机弹两次）。
+
+### 可行性结论与已核实事实（Fedora 45）
+
+| 事实 | 来源 |
+|---|---|
+| `anaconda` 45.30 在官方源，是安装器主包（硬依赖仅 `anaconda-tui`） | Fedora 官方包库 |
+| `initial-setup` 0.3.106 仍活跃维护（2026-10 还在修 serial console），提供 `initial-setup.service` | 同上 |
+| `initial-setup-gui` 提供图形向导，但拉进 `anaconda-gui` + `gtk3` + 一批 `initial-setup-gui-wayland-*` 后端包 | 同上 |
+| `firstboot --enable`（可加 `--reconfig`）是官方 kickstart 命令；启用时**必须已安装 `initial-setup`** | Fedora / RHEL kickstart 文档 |
+| 安装时**没建非 root 用户** → 首启 Initial Setup 会启动并让最终用户建用户；安装时已建 → 首启不弹 | Fedora 安装指南「安装后」章节 |
+
+结论：**OEM 不是 Anaconda 里的一个按钮，而是「安装阶段不建用户 + `firstboot --enable` + 首启 Initial Setup 向导」三件事的组合**——这就是 Mint OEM 的 Fedora 原生等价物。
+
+### 三条路线怎么选
+
+- **路线 A（推荐）：不改 Anaconda 代码，用 kickstart + 双启动项控制。** 引导菜单加两个入口，分别指向普通 ks 和 OEM ks；OEM 那份不写 `user`、加 `firstboot --enable`。改动最小，最经得起 Fedora 升级。
+- **路线 B（不推荐）：给 Anaconda 加自定义 spoke**。理论上能往欢迎页塞一个 OEM 开关，但要改它的 Python 包再覆盖成 RPM，每次升级都得重做。
+- **路线 C（退路）：装 Anaconda 但沿用上一节的首启向导**。安装器只负责写盘，首启继续用 `oem-firstboot` + `zenity`。当原生 Initial Setup 在本镜像里跑不通时用这条。
+
+### 前提认知：两份 kickstart 不要搞混
+
+本项目 `minimal.ks` 是 lmc 在 `--fs-image` 模式下读分区大小、检查 dracut-live 用的，它的 `rootpw --plaintext root` 注释明写 "the rootpw above is not applied"。**它不是安装用户系统时的 kickstart**。OEM 必须另写一份「安装用 ks」，不要去改 `minimal.ks`——改了也不生效，还可能破坏 ISO 构建。
+
+### 落地步骤（路线 A）
+
+**第 1 步：在 chroot 里装 Anaconda 与 Initial Setup**
+
+先决定 TUI 还是 GUI。TUI 轻得多，适合极简底座；GUI 接近官方安装体验，但体积会涨几百 MB：
+
+```bash
+set -e
+# TUI 路线（轻）：安装器文本界面 + 文本首启向导
+dnf -y install anaconda anaconda-tui initial-setup
+
+# 若要 GUI：改用下面这组（会拉进 gtk3、anaconda-gui 和多个 wayland 后端包）
+# dnf -y install anaconda anaconda-gui initial-setup initial-setup-gui
+```
+
+> `initial-setup-gui` 会连带安装 `initial-setup-gui-wayland-*`（generic/cosmic/plasma/sway/miriway/miracle）等后端；装之前先 `dnf info` 看体积，确认你接受 ISO 膨胀。
+
+**第 2 步：查清 ISO 里的安装源布局（本机无法替你验证，必须实测）**
+
+官方 Live ISO 的 `liveinst` 会自动把 ISO 内的 squashfs 挂成 Anaconda 的安装源。本项目用 `--fs-image` 打包，布局可能不同。先把生成的 ISO 挂上看清楚，再决定 `inst.repo=` 怎么写：
+
+```bash
+mkdir -p /mnt/fm-iso
+sudo mount -o loop dist/*.iso /mnt/fm-iso
+find /mnt/fm-iso -maxdepth 3 \( -name '*.img' -o -name 'squashfs*' -o -name 'LiveOS' \) -print
+ls -la /mnt/fm-iso
+sudo umount /mnt/fm-iso
+```
+
+在虚拟机里从 ISO 启动进 Live 会话，先确认安装器入口是否存在，再手动跑一次：
+
+```bash
+# 各版本提供 /usr/bin/liveinst 的包不同（Fedora 45 官方源搜索不到 anaconda-liveinst），
+# 先反查它到底装没装、在哪个包里；没有就说明这个 ISO 还不能直接当安装介质。
+command -v liveinst || dnf provides '*/bin/liveinst'
+rpm -ql anaconda 2>/dev/null | grep -E 'bin/(anaconda|liveinst)$'
+```
+
+若入口存在，从启动菜单进安装（或手动 `liveinst --repo=hd:LABEL=FEDORA_LIVE:/`，具体参数看上一步 `find` 出来的实际路径），确认安装器能识别安装源后再往下做双启动项。
+
+> 如果 `liveinst` 不存在或报找不到安装源，说明 `--fs-image` 布局不能直接当安装介质，这一步跑不通就走路线 C，别在引导菜单上浪费时间。
+
+**第 3 步：写两份安装用 kickstart，放进 ISO 可访问位置**
+
+普通版 `normal.ks` 按你平时装系统的写法建用户。OEM 版 `oem.ks` 的关键是**不写 `user` 行**，并加 `firstboot --enable`：
+
+```bash
+mkdir -p /tmp/fm-ks
+cat > /tmp/fm-ks/oem.ks <<'EOF'
+# OEM 安装用 kickstart：不建真实用户，首启由 Initial Setup 建
+lang en_US.UTF-8
+keyboard us
+timezone Asia/Shanghai
+authselect --useshadow --passalgo=sha512
+# 交付后至少要有办法进系统：设一个临时 root 密码，或在 Anaconda 交互界面里改
+rootpw --plaintext change-me-before-shipping
+firstboot --enable
+# 安装源：按第 2 步实测结果改。下面是示例，未必适用于 --fs-image 布局
+repo --name=fedora --cost=100 --baseurl=file:///run/install/repo
+network --bootproto=dhcp --activate
+firewall --disabled
+bootloader --location=mbr
+clearpart --all --initlabel
+autopart --type=plain
+%packages --nocore
+@^minimal-environment
+initial-setup
+%end
+EOF
+```
+
+> 提醒：`--reconfig` 会额外打开 root 密码、时间日期、网络主机名等选项；只想要"建用户 + 设密码"就保持 `firstboot --enable` 不带 `--reconfig`。OEM 交付前记得改掉示例里的临时 root 密码。
+
+把 ks 放进 ISO 根目录（挂载后可写，或用 `xorriso` 重新生成镜像时加入），启动时用 `inst.ks=hd:LABEL=FEDORA_LIVE:/oem.ks` 指向它。
+
+**第 4 步：在引导菜单加 OEM 入口**
+
+本项目的 grub 模板由 `build.sh` 的 `prepare_lorax_templates()` 在构建时从 `/usr/share/lorax/templates.d/` 复制并 sed 修改，不是仓库里现成文件。要持久生效，在该函数末尾、`judge "Prepare lorax templates"` 之前追加一段，往 `grub2-*.cfg` 和 `isolinux.cfg` 插入 OEM 菜单项（下面是示意，**具体文本要按你本机模板里的 menuentry 格式调整**）：
+
+```bash
+# 示意：在 prepare_lorax_templates() 的 while 循环里，对 grub2-*.cfg 追加
+# menuentry 'Install (OEM mode)' --class fedora --class gnu-linux {
+#     linuxefi /images/pxeboot/vmlinuz inst.stage2=hd:LABEL=FEDORA_LIVE \
+#         inst.ks=hd:LABEL=FEDORA_LIVE:/oem.ks rd.live.image quiet
+#     initrdefi /images/pxeboot/initrd.img
+# }
+```
+
+一次性验证可以直接挂载 ISO 改 `EFI/BOOT/grub.cfg` 和 `isolinux.cfg`，再用 `xorriso` 重写镜像；确认能进 OEM 安装后，再把改动固化进 `build.sh`。
+
+**第 5 步：处理 liveuser 自动登录冲突**
+
+装出来的 OEM 系统里，`create-live-user.service` 和 `50-autologin.conf` 会抢在 Initial Setup 前自动登录 `liveuser`，把向导盖掉。在 OEM ks 的 `%post` 段里加下面这些命令（这是 kickstart 片段，粘进 `oem.ks` 的 `%post` ... `%end` 之间，不是单独的 shell 脚本）：
+
+```
+systemctl disable create-live-user.service || true
+rm -f /etc/lightdm/lightdm.conf.d/50-autologin.conf
+```
+
+**第 6 步：打包与验证**
+
+```bash
+make iso
+```
+
+在虚拟机里从 OEM 入口启动，依次确认：① 安装器正常起来且能识别安装源；② 走完安装后重启不建普通用户；③ 首启自动弹 Initial Setup 并能建用户设密码；④ 向导完成后不再弹、能正常登录。四项都过才算通。
+
+### 三个必须实测的点（本机无法替你验证）
+
+1. **安装源识别**：`--fs-image` 布局下 Anaconda 能否认出 payload 源，取决于第 2 步看到的实际目录结构，`inst.repo=` 要按实测结果写。
+2. **Initial Setup 的功能集**：Fedora 45 的 `initial-setup` 0.3.106 包文件列表里，GUI/TUI spokes 主要只有 EULA；早期文档（F31 / RHEL 8）描述的"创建用户 + 语言 + 键盘 + 时区"完整选项是否仍在，得实际启动一次确认，不能只看旧文档。
+3. **体积**：GUI 路线拉进的依赖会让 ISO 明显变大；TUI 路线轻但用户体验差。按你的交付场景权衡。
+
+### 与上一节的关系
+
+上一节的 `oem-firstboot` 是自包含、依赖极小的实现，已经能完成 OEM 首启设置；本节的原生路线更"正规"，但多出 Anaconda 体积和安装源不确定性。**建议先在虚拟机按第 2 步验证原生路线能不能识别安装源**：能，就用路线 A；不能，就用路线 C（Anaconda 只装系统，首启沿用上一节脚本）。两条路线不要同时启用首启向导。
+
 ## 注意事项
 
 - **完整环境组路径不要最小化**：走上面的完整安装流程时用 `@cinnamon-desktop-environment` 环境组，不要用 `@^xfce-desktop` 那种最小组，也不要加 `install_weak_deps=False`；完整组靠弱依赖拉入 slick-greeter、应用和翻译。排查问题时才改用「最小化安装」小节的最小集合，两条路径都保留 dnf 默认弱依赖。
