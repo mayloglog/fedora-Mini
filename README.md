@@ -23,7 +23,7 @@ make               # full build: rootfs + ISO in dist/
 Optional configuration before building:
 
 ```
-make customize     # set name, version, Fedora release, custom repository (TUI)
+make cfg           # (alias of make customize) set name, version, Fedora release, channel, custom repo (TUI)
 make menuconfig    # edit args.sh in detail (TUI)
 ```
 
@@ -35,14 +35,22 @@ make chroot        # build the rootfs if needed, then enter it
 make iso           # repack the customized rootfs into dist/*.iso
 ```
 
-The recommended workflow is make chroot → customize your system freely → make iso. Running make once produces a complete minimal ISO in a single step. Boot the ISO from dist/ to verify it, or open it with Cubic-fedora to continue customizing.
+The recommended workflow is: `make cfg` to set system parameters → `make chroot` to build the minimal base and enter the chroot environment → install your own desktop environment and packages in the chroot, configure your own system settings and working environment → exit the `chroot`, then use `make iso` to pack it into an ISO.
 
-Live console accounts are `root` and `liveuser` with **empty passwords** — just press Enter at the `Password:` prompt. `root` is configured by `mods/03-live-account-mod` at build time; `liveuser` is created at boot by `create-live-user.service` (installed by the same mod), so it is in `wheel` with passwordless sudo and its home is copied fresh from `/etc/skel` on every boot. Put dotfiles under `/etc/skel` to customize it.
+Running `make` directly produces a complete minimal ISO in a single step.
+
+Boot the ISO from dist/ to verify it, or open it with Cubic-fedora to continue customizing.
+
+Live console accounts are `root` and `liveuser` with **empty passwords** — just press Enter at the `Password:` prompt. `root` is configured by `mods/03-live-account-mod` at build time; `liveuser` is created at boot by `create-live-user.service` (installed by the same mod), so it is in `wheel` with passwordless sudo and its /home directory is copied fresh from `/etc/skel` on every boot. Put dotfiles under `/etc/skel` to customize it.
 
 ## Caching and cleanup
 
+- All RPM packages downloaded during the build are kept in the dnf-cache directory and reused on every build, avoiding re-downloads when the network is unstable or a build fails, and making repeated build testing convenient.
+
 - RPMs downloaded in chroot go straight into a persistent cache via bind mount and are unmounted before packing, so host cache files never enter the squashfs. This avoids re-downloading RPM packages when the network is unstable.
+
 - make clean removes new_building_os/, image/, fsimg/ and dist/, but preserves downloaded RPMs in the cache first.
+
 - Startup stale-mount detection warns about leftover mounts from interrupted builds.
 
 ## Configuration
@@ -50,6 +58,7 @@ Live console accounts are `root` and `liveuser` with **empty passwords** — jus
 All settings live in args.sh, which make customize and make menuconfig edit through a terminal UI. The most useful options are:
 
 - TARGET_FEDORA_VERSION — Fedora release to build, or rawhide (default 45).
+- FEDORA_CHANNEL — repository channel: `stable` (default), `testing` (adds updates-testing), or `rawhide` (rolling development tree; forces the release to rawhide). Selected in `make cfg`; build.sh writes the matching .repo files so it changes what dnf actually installs.
 - TARGET_NAME / TARGET_BUSINESS_NAME — system name and display name.
 - TARGET_ARCH — x86_64 or aarch64.
 - SQUASHFS_COMPRESSION — xz (default), zstd, gzip, lzo or lz4.

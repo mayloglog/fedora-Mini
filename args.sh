@@ -29,6 +29,16 @@ export LANGUAGE=en_US:en
 # `make customize` sets this interactively.
 export TARGET_FEDORA_VERSION="${TARGET_FEDORA_VERSION:-43}"
 
+# Fedora update/repository channel. Mirrors the channel concept of other
+# distros (e.g. Manjaro stable/testing/unstable); selected in `make customize`.
+#   stable  - released tree + stable updates only (default, recommended)
+#   testing - released tree + stable updates + updates-testing repo
+#   rawhide - rolling development tree (repo=rawhide), bleeding edge
+# build.sh reads this in configure_fedora_repos() to write the real .repo
+# files, so the choice changes what dnf actually installs. For rawhide the
+# release should normally be set to "rawhide" too (customize does this for you).
+export FEDORA_CHANNEL="${FEDORA_CHANNEL:-stable}"
+
 # Set to 1 to build a Fedora release different from the host's own release.
 # dnf --installroot handles cross-release roots well; keep 1 when you build
 # a newer ISO on an older Fedora workstation. Set 0 to require an exact match.

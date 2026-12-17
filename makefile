@@ -28,7 +28,7 @@ DEPS := \
 TARGET_ARCH ?= $(shell env -u TARGET_ARCH bash -c 'source ./args.sh; printf "%s\n" "$$TARGET_ARCH"')
 TARGET_FEDORA_VERSION ?= $(shell bash -c 'source ./args.sh; printf "%s\n" "$$TARGET_FEDORA_VERSION"')
 
-.PHONY: current clean bootstrap menuconfig customize fix-perms chroot iso help
+.PHONY: current clean bootstrap menuconfig customize cfg fix-perms chroot iso help
 
 fix-perms:
 	@echo "[MAKE] Restoring executable permissions and Unix line endings..."
@@ -38,7 +38,7 @@ fix-perms:
 help:
 	@echo "Usage:"
 	@echo "  make          (or make current)   Build current Fedora base + ISO"
-	@echo "  make customize                    Set name, version, Fedora release and repo (TUI)"
+	@echo "  make customize (or make cfg)      Set name, version, release, channel and repo (TUI)"
 	@echo "  make fix-perms                    Restore executable bits and Unix line endings"
 	@echo "  make menuconfig                   Configure build options (TUI)"
 	@echo "  make clean                        Remove build artifacts (keeps RPM cache)"
@@ -97,6 +97,9 @@ menuconfig: fix-perms
 
 customize: fix-perms
 	@bash ./customize.sh
+
+# Short alias for customize
+cfg: customize
 
 current: bootstrap
 	@echo "[MAKE] Building minimal Fedora base..."

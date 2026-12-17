@@ -118,28 +118,66 @@ function prepare_iso_directory() {
 #==========================
 function configure_fedora_repos() {
     local root="$1"
-    print_ok "Setting up Fedora DNF repositories in $root..."
+    local channel="${FEDORA_CHANNEL:-stable}"
+    print_ok "Setting up Fedora DNF repositories (channel: $channel) in $root..."
     sudo mkdir -p "$root/etc/yum.repos.d"
 
     # $releasever / $basearch are substituted by dnf --releasever at run time;
     # escaping them here keeps the literal variables inside the .repo file so
     # cross-version builds resolve against the target release, not the host.
     local mirror="${FEDORA_MIRROR:-https://mirrors.fedoraproject.org}"
-    sudo tee "$root/etc/yum.repos.d/fedora.repo" > /dev/null <<EOF
+    local gpgkey="file:///usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-\$releasever-primary"
+
+    case "$channel" in
+        rawhide)
+            # Rolling development tree. No -updates repo exists for rawhide;
+            # the metalink repo name is the literal "rawhide" and the signing
+            # key is the rawhide-primary symlink from distribution-gpg-keys.
+            sudo tee "$root/etc/yum.repos.d/fedora.repo" > /dev/null <<EOF
+[fedora-rawhide]
+name=Fedora Rawhide - \$basearch
+metalink=${mirror%/}/metalink?repo=rawhide&arch=\$basearch
+enabled=1
+gpgcheck=1
+gpgkey=file:///usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-rawhide-primary
+EOF
+            ;;
+        stable|testing)
+            # Both released channels start from fedora + stable updates.
+            sudo tee "$root/etc/yum.repos.d/fedora.repo" > /dev/null <<EOF
 [fedora]
 name=Fedora \$releasever - \$basearch
 metalink=${mirror%/}/metalink?repo=fedora-\$releasever&arch=\$basearch
 enabled=1
 gpgcheck=1
-gpgkey=file:///usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-\$releasever-primary
+gpgkey=$gpgkey
 
 [updates]
 name=Fedora \$releasever - \$basearch - Updates
 metalink=${mirror%/}/metalink?repo=updates-released-f\$releasever&arch=\$basearch
 enabled=1
 gpgcheck=1
-gpgkey=file:///usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-\$releasever-primary
+gpgkey=$gpgkey
 EOF
+            if [[ "$channel" == "testing" ]]; then
+                # Use a unique repo id/file name: the fedora-repos package
+                # ships updates-testing.repo with enabled=0, which would
+                # otherwise override an identically named section on install.
+                sudo tee "$root/etc/yum.repos.d/channel-testing.repo" > /dev/null <<EOF
+[fedora-mini-updates-testing]
+name=Fedora \$releasever - \$basearch - Test Updates (channel)
+metalink=${mirror%/}/metalink?repo=updates-testing-f\$releasever&arch=\$basearch
+enabled=1
+gpgcheck=1
+gpgkey=$gpgkey
+EOF
+            fi
+            ;;
+        *)
+            print_error "Unknown Fedora channel: $channel (expected stable|testing|rawhide)"
+            return 1
+            ;;
+    esac
 
     if [[ -n "${CUSTOM_DNF_REPO:-}" ]]; then
         local key_file="${CUSTOM_DNF_KEY_FILE:-$SCRIPT_DIR/keys/custom-repo-key.asc}"

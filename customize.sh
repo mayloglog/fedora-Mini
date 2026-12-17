@@ -120,6 +120,22 @@ version=$(printf '%s' "$result" | tr -d '[:space:]')
 inputbox "Fedora release" " Fedora release number (e.g. 43) or 'rawhide':" "$(get TARGET_FEDORA_VERSION)" || exit 0
 release=$(printf '%s' "$result" | tr -d '[:space:]')
 
+# Update channel. Mirrors other distros' stable/testing/unstable concept.
+# stable is listed first so it is whiptail's highlighted default; the saved
+# choice is shown in the prompt so a later re-run is not surprising.
+menu_choice "Update Channel" \
+    "Choose the Fedora repository channel.\n\nCurrent: $(get FEDORA_CHANNEL)\n\nstable  : released tree + stable updates (default, recommended)\ntesting : also enable the updates-testing repo\nrawhide : rolling development tree (may break)." \
+    stable  "released updates only - recommended" \
+    testing "released + updates-testing repo" \
+    rawhide "rolling development tree (may break)" || exit 0
+channel_value="$result"
+
+# The rawhide channel always pairs with release 'rawhide': a rawhide repo does
+# not exist for numbered releases, and dnf --releasever must match it.
+if [[ "$channel_value" == "rawhide" ]]; then
+    release="rawhide"
+fi
+
 inputbox "Custom DNF repo" "Custom signed repo base URL (empty = Fedora only):" "$(get CUSTOM_DNF_REPO)" || exit 0
 server=$(printf '%s' "$result" | tr -d '[:space:]')
 server=${server%/}
@@ -190,6 +206,7 @@ set_val TARGET_NAME "$name"
 set_val TARGET_BUSINESS_NAME "$display"
 set_val TARGET_BUILD_VERSION "$version"
 set_val TARGET_FEDORA_VERSION "$release"
+set_val FEDORA_CHANNEL "$channel_value"
 set_val CUSTOM_DNF_REPO "$server"
 set_val CUSTOM_DNF_KEY_URL "$key_url"
 set_val CUSTOM_DNF_REPO_PATH "artifacts/$name"
@@ -202,8 +219,8 @@ cache_text=$([[ "$keep_value" == "1" ]] && printf 'yes' || printf 'no')
 cross_text=$([[ "$cross_value" == "1" ]] && printf 'yes' || printf 'no')
 if [[ -n "$key_url" ]]; then
     msg "Configuration saved" \
-        "System: $display ($name) $version\nFedora release: $release\nCustom repo: $server\nKey imported from:\n$key_url\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value"
+        "System: $display ($name) $version\nFedora release: $release\nChannel: $channel_value\nCustom repo: $server\nKey imported from:\n$key_url\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value"
 else
     msg "Configuration saved" \
-        "System: $display ($name) $version\nFedora release: $release\nRepo: Fedora only\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value"
+        "System: $display ($name) $version\nFedora release: $release\nChannel: $channel_value\nRepo: Fedora only\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value"
 fi

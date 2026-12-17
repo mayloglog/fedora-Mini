@@ -5,7 +5,6 @@
 Fedora Mini 的目标是为了让普通用户、用最少的命令也可以轻松产出一个小巧的 Fedora Live ISO，作为使用支持 Fedora 的 [Cubic-fedora](https://github.com/mayloglog/cubic_fedora) 分支定制或者直接在chroot中定制的干净起点，特别适合于想要自己定制Linux，并生成可安装ISO用于批量部署的用户。它派生自 AnduinOS-2，改用 Fedora 原生工具链构建。
 如果你更喜欢定制Ubuntu或Arch/Manjaro系统，可以使用我的另两个项目[Ubuntu-Mini](https://github.com/mayloglog/Ubuntu-Mini) 或[arch-mini](https://github.com/mayloglog/arch-mini)  。
 
-
 ## 要求
 
 - Fedora 宿主机（其他发行版会被拒绝）。
@@ -23,8 +22,8 @@ make               # 完整构建：rootfs + ISO，输出到 dist/
 构建前可选的配置步骤：
 
 ```
-make customize     # 设置名称、版本、Fedora 版本、自定义仓库（TUI）
-make menuconfig    # 细粒度编辑 args.sh（TUI）
+make cfg            # （=make customize）设置名称、版本、Fedora 版本、渠道、自定义仓库（TUI）
+make menuconfig     # 细粒度编辑 args.sh（TUI）
 ```
 
 也可以先进入 chroot 定制，再打包：
@@ -35,14 +34,22 @@ make chroot        # 若尚无 rootfs 则先构建，然后进入 chroot
 make iso           # 把定制后的 rootfs 重新打包为 dist/*.iso
 ```
 
-推荐流程是 make chroot →自由定制你的系统→ make iso；直接执行 make 则可一步生成完整的最小化 ISO。从 dist/ 启动 ISO 验证，或用 Cubic-fedora 打开继续定制。
+推荐流程是：`make cfg`自定义系统参数→ `make chroot` 生成极简系统底座并进入chroot环境 →在chroot中安装你自己需要的桌面环境、包，配置你自己的系统设置、工作环境→ 退出`chroot`，使用 `make ISO`打包成ISO。
 
-Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提示直接回车即可）。root 由 mods/03-live-account-mod 在构建时配置；liveuser 则由同一模块安装的 create-live-user.service 在开机时创建，在 wheel 组且 sudo 免密，家目录每次开机都从 /etc/skel 全新复制。要定制用户配置，把 dotfiles 放进 /etc/skel。
+直接执行 `make` 则可一步生成完整的最小化 ISO。
+
+从 dist/ 启动 ISO 验证，或用 Cubic-fedora 打开继续定制。
+
+Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提示直接回车即可）。root 由 mods/03-live-account-mod 在构建时配置；liveuser 则由同一模块安装的 create-live-user.service 在开机时创建，在 wheel 组且 sudo 免密，/home目录每次开机都从 /etc/skel 全新复制。要定制用户配置，把 dotfiles 放进 /etc/skel。
 
 ## 缓存与清理
 
+- 所有构建时下载的 RPM 包都会保留在 dnf-cache 目录，每次构建都会重复读取，避免下载时网络波动或构建失败的重新下载，也方便重复构建测试。
+
 - chroot 中下载的 RPM 通过 bind mount 直接进入持久化缓存，并在打包前卸载，确保宿主缓存文件不会进入 squashfs。目的是避免因网络波动而重复下载RPM包。
+
 - make clean 会删除 new_building_os/、image/、fsimg/ 和 dist/，但会先保留下载的 RPM 到缓存中。
+
 - 启动时的残留挂载检测会对中断构建遗留的挂载给出警告。
 
 ## 配置
@@ -50,6 +57,7 @@ Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提
 所有设置都在 args.sh 中，make customize 和 make menuconfig 通过终端界面编辑它。常用选项：
 
 - TARGET_FEDORA_VERSION — 要构建的 Fedora 版本，或 rawhide（默认 45）。
+- FEDORA_CHANNEL — 仓库渠道：`stable`（默认）、`testing`（追加 updates-testing）、`rawhide`（滚动开发分支，会强制 release 为 rawhide）。在 `make cfg` 中选择；build.sh 会据此写入对应的 .repo 文件，真正影响 dnf 安装到的软件包。
 - TARGET_NAME / TARGET_BUSINESS_NAME — 系统名称与显示名称。
 - TARGET_ARCH — x86_64 或 aarch64。
 - SQUASHFS_COMPRESSION — xz（默认）、zstd、gzip、lzo 或 lz4。
