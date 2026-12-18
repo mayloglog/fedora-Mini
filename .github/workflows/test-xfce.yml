@@ -22,33 +22,6 @@ on:
           - xz
           - zstd
           - gzip
-  push:
-    branches:
-      - main
-      - master
-    paths:
-      - test/**
-      - build.sh
-      - args.sh
-      - shared.sh
-      - makefile
-      - minimal.ks
-      - mods/**
-      - .github/workflows/test-xfce.yml
-  pull_request:
-    branches:
-      - main
-      - master
-    paths:
-      - test/**
-      - build.sh
-      - args.sh
-      - shared.sh
-      - makefile
-      - minimal.ks
-      - mods/**
-      - .github/workflows/test-xfce.yml
-
 permissions:
   contents: read
 

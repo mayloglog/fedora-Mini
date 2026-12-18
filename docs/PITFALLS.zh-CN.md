@@ -300,12 +300,12 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 
 ### I1. 四个 workflow 与共同点
 
-- 四个 workflow：`build-iso.yml`（基础 ISO）、`test-xfce.yml`、`test-cinnamon.yml`、`release-iso.yml`（手动发版，见 I2）。测试/build 都在 `ubuntu-latest` 上用 `docker run --privileged` 启动 `fedora:<version>` 容器，因为 chroot 挂载和 livemedia-creator 需要 `CAP_SYS_ADMIN`。
+- 四个 workflow：`build-iso.yml`（基础 ISO）、`test-xfce.yml`、`test-cinnamon.yml`、`release-iso.yml`（手动发版，见 I2）。**四个都只支持手动 `workflow_dispatch`，没有任何 `push` / `pull_request` 自动触发**——改动推送后不会自动跑构建，需要到 Actions 页手动点 "Run workflow"。测试/build 都在 `ubuntu-latest` 上用 `docker run --privileged` 启动 `fedora:<version>` 容器，因为 chroot 挂载和 livemedia-creator 需要 `CAP_SYS_ADMIN`。
 - 容器内创建普通用户 `builder`（免密 sudo），把整个工作区挂到 `/workspace`，`chown -R builder:builder`，再 `su -p builder -c 'bash test/test-*.sh'`（或 `make bootstrap && make`）。
 - 环境变量通过 `docker run -e` 传入（`TARGET_*`、`SQUASHFS_COMPRESSION`、`CI=1`、`ALLOW_CROSS_VERSION_BUILD=1`），见 D4 的传参限制。
 - 成功判定靠 rootfs 里的标记文件，**必须写在 `/var/tmp`**（测试用 `/var/tmp/.xfce-iso-test-marker`、`.cinnamon-iso-test-marker`）：`/root` 是 `0700 root:root`，普通用户 `builder` 在宿主机无法 stat。
 - **上传策略不同，别照抄**：`test-xfce.yml` / `test-cinnamon.yml` 用 `if: always()` + `if-no-files-found: warn`，失败时也要能拿到日志和部分产物；`build-iso.yml` 用 `if-no-files-found: error` 且没有 `if: always()`，产物缺失即失败、失败时不上传，排查只能看步骤日志。所有 Actions artifact 产物都只保留 1 天。
-- `test-cinnamon.yml` 的触发路径包含 `docs/cinnamon-customization.md`，改这份文档会触发 CI。
+- 旧版本的 `build-iso.yml` / `test-xfce.yml` / `test-cinnamon.yml` 曾在 `push` / `pull_request` 时按 `paths` 自动触发（改 `build.sh`、`mods/**`、对应测试文档就会跑 CI），现已全部移除，只保留手动触发；不要按旧描述以为推送会触发构建。
 - CI 生成的 ISO 与本机构建不同（名字/版本由 env 覆盖），验证时别拿旧产物当新结果。
 
 ### I2. 发版工作流 release-iso.yml
