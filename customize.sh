@@ -120,6 +120,22 @@ version=$(printf '%s' "$result" | tr -d '[:space:]')
 inputbox "Fedora release" " Fedora release number (e.g. 43) or 'rawhide':" "$(get TARGET_FEDORA_VERSION)" || exit 0
 release=$(printf '%s' "$result" | tr -d '[:space:]')
 
+# Target architecture. Put this before the repo steps because aarch64 uses a
+# separate kickstart (minimal-aarch64.ks), UEFI-only bootloaders and, on a
+# non-aarch64 host, qemu-user-static for chroot execution.
+arch_current=$(get TARGET_ARCH)
+arch_text="Choose the CPU architecture of the generated ISO.\nCurrent: $arch_current\n\nx86_64: BIOS + UEFI (default)\naarch64: UEFI only; cross-building needs qemu-user-static."
+if [[ "$arch_current" == "aarch64" ]]; then
+    menu_choice "Target Architecture" "$arch_text" \
+        aarch64 "ARM 64-bit (UEFI only, aarch64)" \
+        x86_64 "Intel / AMD 64-bit (x86_64)" || exit 0
+else
+    menu_choice "Target Architecture" "$arch_text" \
+        x86_64 "Intel / AMD 64-bit (x86_64)" \
+        aarch64 "ARM 64-bit (UEFI only, aarch64)" || exit 0
+fi
+arch_value="$result"
+
 # Update channel. Mirrors other distros' stable/testing/unstable concept.
 # stable is listed first so it is whiptail's highlighted default; the saved
 # choice is shown in the prompt so a later re-run is not surprising.
@@ -202,6 +218,7 @@ if [[ -n "$server" ]]; then
     fi
 fi
 
+set_val TARGET_ARCH "$arch_value"
 set_val TARGET_NAME "$name"
 set_val TARGET_BUSINESS_NAME "$display"
 set_val TARGET_BUILD_VERSION "$version"
@@ -219,8 +236,8 @@ cache_text=$([[ "$keep_value" == "1" ]] && printf 'yes' || printf 'no')
 cross_text=$([[ "$cross_value" == "1" ]] && printf 'yes' || printf 'no')
 if [[ -n "$key_url" ]]; then
     msg "Configuration saved" \
-        "System: $display ($name) $version\nFedora release: $release\nChannel: $channel_value\nCustom repo: $server\nKey imported from:\n$key_url\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value"
+        "System: $display ($name) $version\nArchitecture: $arch_value\nFedora release: $release\nChannel: $channel_value\nCustom repo: $server\nKey imported from:\n$key_url\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value"
 else
     msg "Configuration saved" \
-        "System: $display ($name) $version\nFedora release: $release\nChannel: $channel_value\nRepo: Fedora only\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value"
+        "System: $display ($name) $version\nArchitecture: $arch_value\nFedora release: $release\nChannel: $channel_value\nRepo: Fedora only\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value"
 fi

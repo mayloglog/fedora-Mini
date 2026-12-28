@@ -60,7 +60,7 @@ All settings live in args.sh, which make customize and make menuconfig edit thro
 - TARGET_FEDORA_VERSION — Fedora release to build, or rawhide (default 45).
 - FEDORA_CHANNEL — repository channel: `stable` (default), `testing` (adds updates-testing), or `rawhide` (rolling development tree; forces the release to rawhide). Selected in `make cfg`; build.sh writes the matching .repo files so it changes what dnf actually installs.
 - TARGET_NAME / TARGET_BUSINESS_NAME — system name and display name.
-- TARGET_ARCH — x86_64 or aarch64.
+- TARGET_ARCH — x86_64 or aarch64. Selected in `make cfg` (default: host architecture); aarch64 produces a UEFI-only ISO and uses minimal-aarch64.ks.
 - SQUASHFS_COMPRESSION — xz (default), zstd, gzip, lzo or lz4.
 - KEEP_DOWNLOADED_RPMS — reuse downloaded packages between builds (default 1).
 
@@ -68,10 +68,10 @@ Most settings can also be provided as environment variables, which is how CI bui
 
 ## What the ISO contains
 
-- Fedora base packages only (fedora-release, kernel-core, dracut + dracut-config-generic + dracut-live, NetworkManager, core CLI tools, GRUB/UEFI bootloaders: grub2-pc, grub2-efi-x64, shim-x64).
+- Fedora base packages only (fedora-release, kernel-core, dracut + dracut-config-generic + dracut-live, NetworkManager, core CLI tools, GRUB/UEFI bootloaders matched to TARGET_ARCH: x86_64 uses grub2-pc, grub2-efi-x64, shim-x64; aarch64 uses grub2-efi-aa64, shim-aa64 with no BIOS loader).
 - No desktop environment, no branding, no language packs beyond en_US.
 - A generic, hardware-agnostic dracut initrd with the Live root filesystem modules enabled.
-- Standard Fedora Live layout produced by lorax (LiveOS/squashfs.img, images/pxeboot/, EFI + BIOS bootloaders).
+- Standard Fedora Live layout produced by lorax (LiveOS/squashfs.img, images/pxeboot/, EFI + BIOS bootloaders on x86_64, EFI only on aarch64).
 
 ## Project structure
 
@@ -81,7 +81,7 @@ Most settings can also be provided as environment variables, which is how CI bui
 - shared.sh — shared helper functions.
 - customize.sh / menuconfig.sh — terminal UI for editing configuration.
 - clean_all.sh — cleanup while keeping the RPM cache.
-- minimal.ks — kickstart used by the ISO builder.
+- minimal.ks / minimal-aarch64.ks — kickstart selected by TARGET_ARCH for the ISO builder.
 - mods/ — numbered customization scripts run inside the rootfs, plus install_all_mods.sh.
 - keys/ — place custom repository keys here.
 - test/ — end-to-end test scripts: test/test-xfce-build.sh (chroot → XFCE → make iso) and test/test-cinnamon-build.sh (chroot → Cinnamon → make iso).

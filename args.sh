@@ -58,6 +58,10 @@ export TARGET_BUSINESS_NAME="${TARGET_BUSINESS_NAME:-Fedora Base}"
 export TARGET_BUILD_VERSION="${TARGET_BUILD_VERSION:-1.0.0}"
 
 # Target CPU architecture in Fedora basearch form: x86_64 or aarch64.
+# Default: the build host's architecture. aarch64 uses minimal-aarch64.ks,
+# UEFI-only GRUB/shim packages, and produces an EFI-only ISO (no BIOS/isolinux).
+# Building for a different architecture than the host requires
+# qemu-user-static + binfmt_misc; `make bootstrap` installs them automatically.
 export TARGET_ARCH="${TARGET_ARCH:-$(uname -m 2>/dev/null || printf 'x86_64')}"
 
 #============================

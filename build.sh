@@ -27,6 +27,25 @@ case "$TARGET_ARCH" in
         ;;
 esac
 
+# HOST_ARCH is the architecture of the kernels/binaries this script runs on.
+# When building for another architecture, dnf needs --forcearch so the target
+# rootfs gets aarch64 (or x86_64) RPMs rather than the host's native packages,
+# and chroot execution requires qemu-user-static + binfmt_misc. On a native
+# build DNF_FORCEARCH_ARG stays empty, leaving the original dnf command intact.
+HOST_ARCH="$(uname -m 2>/dev/null || printf 'x86_64')"
+DNF_FORCEARCH_ARG=()
+if [[ "$HOST_ARCH" != "$TARGET_ARCH" ]]; then
+    DNF_FORCEARCH_ARG=("--forcearch=$TARGET_ARCH")
+    print_warn "Cross-architecture build: host $HOST_ARCH -> target $TARGET_ARCH (requires qemu-user-static + binfmt_misc)"
+fi
+
+# lorax reads a kickstart even in --fs-image mode; keep per-architecture
+# bootloader lists in sync with mods/01-install-fedora-base-mod.
+case "$TARGET_ARCH" in
+    x86_64)  KICKSTART_FILE="$SCRIPT_DIR/minimal.ks" ;;
+    aarch64) KICKSTART_FILE="$SCRIPT_DIR/minimal-aarch64.ks" ;;
+esac
+
 LIVE_ROOT="$SCRIPT_DIR/new_building_os"
 FSIMG="$SCRIPT_DIR/fsimg/rootfs.img"
 LMC_RESULT="$SCRIPT_DIR/lmc-result"
@@ -231,11 +250,13 @@ function bootstrap_rootfs() {
     )
     if ! sudo dnf --installroot="$root" \
         --releasever="$TARGET_FEDORA_VERSION" \
+        "${DNF_FORCEARCH_ARG[@]}" \
         --setopt=install_weak_deps=False -y \
         install "${base_pkgs[@]}"; then
         print_warn "GPG-verified bootstrap failed; retrying once with --nogpgcheck to install the keyring"
         sudo dnf --installroot="$root" \
             --releasever="$TARGET_FEDORA_VERSION" \
+            "${DNF_FORCEARCH_ARG[@]}" \
             --setopt=install_weak_deps=False --nogpgcheck -y \
             install "${base_pkgs[@]}"
     fi
@@ -274,6 +295,7 @@ function apply_mods() {
     # variables explicitly so the copied args.sh does not fall back to its
     # built-in defaults (e.g. 43 instead of the CI-selected release).
     sudo chroot "$LIVE_ROOT" /usr/bin/env \
+        TARGET_ARCH="$TARGET_ARCH" \
         TARGET_FEDORA_VERSION="$TARGET_FEDORA_VERSION" \
         TARGET_NAME="$TARGET_NAME" \
         TARGET_BUSINESS_NAME="$TARGET_BUSINESS_NAME" \
@@ -355,8 +377,9 @@ fi
 
 # lorax 45.x only creates the EFI/BOOT directory (which its xorrisofs command
 # grafts into the ISO unconditionally) when it finds gcd*.efi in the rootfs:
-#   x86.tmpl: %if exists("boot/efi/EFI/*/gcdx64.efi"): include efi.tmpl
-#   efi.tmpl: install boot/efi/EFI/*/gcdx64.efi EFI/BOOT/grubx64.efi
+#   x86.tmpl:     %if exists("boot/efi/EFI/*/gcdx64.efi"): include efi.tmpl
+#   aarch64.tmpl: includes efi.tmpl directly for UEFI-only media
+#   efi.tmpl: install boot/efi/EFI/*/gcd<arch>.efi EFI/BOOT/grub<arch>.efi
 # Fedora 45 ships that signed loader in the separate grub2-efi-*-cdboot
 # subpackage, which installs it into /boot/efi/EFI/fedora directly. dnf
 # --installroot runs no scriptlets and does not pull in that optional subpackage
@@ -365,11 +388,12 @@ fi
 # embeds the full GRUB module set and SBAT metadata.
 ensure_live_gcd_efi() {
     local gcd_name
-    case "$(uname -m)" in
+    local arch="${TARGET_ARCH:-$(uname -m)}"
+    case "$arch" in
         x86_64) gcd_name=gcdx64.efi ;;
         aarch64) gcd_name=gcdaa64.efi ;;
         *)
-            print_warn "Unsupported EFI architecture $(uname -m); skipping gcd check"
+            print_warn "Unsupported EFI architecture $arch; skipping gcd check"
             return 0
             ;;
     esac
@@ -452,7 +476,9 @@ print_ok "Live initrd check finished for $kernel_version"
 EOF
     sudo chmod +x "$host_stage/rebuild.sh"
 
-    if ! sudo chroot "$LIVE_ROOT" /bin/bash "$stage/rebuild.sh"; then
+    if ! sudo chroot "$LIVE_ROOT" /usr/bin/env \
+        TARGET_ARCH="$TARGET_ARCH" \
+        /bin/bash "$stage/rebuild.sh"; then
         sudo rm -rf "$host_stage" 2>/dev/null || true
         print_error "Failed to rebuild the Live initrd from the final rootfs"
         return 1
@@ -581,7 +607,7 @@ function build_iso() {
     sudo livemedia-creator \
         --make-iso \
         --fs-image "$FSIMG" \
-        --ks "$SCRIPT_DIR/minimal.ks" \
+        --ks "$KICKSTART_FILE" \
         --project "$TARGET_BUSINESS_NAME" \
         --releasever "$TARGET_FEDORA_VERSION" \
         --volid "$LIVE_MEDIA_LABEL" \

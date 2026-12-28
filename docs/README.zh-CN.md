@@ -59,7 +59,7 @@ Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提
 - TARGET_FEDORA_VERSION — 要构建的 Fedora 版本，或 rawhide（默认 45）。
 - FEDORA_CHANNEL — 仓库渠道：`stable`（默认）、`testing`（追加 updates-testing）、`rawhide`（滚动开发分支，会强制 release 为 rawhide）。在 `make cfg` 中选择；build.sh 会据此写入对应的 .repo 文件，真正影响 dnf 安装到的软件包。
 - TARGET_NAME / TARGET_BUSINESS_NAME — 系统名称与显示名称。
-- TARGET_ARCH — x86_64 或 aarch64。
+- TARGET_ARCH — x86_64 或 aarch64。在 `make cfg` 中选择（默认与构建机相同）；aarch64 使用 minimal-aarch64.ks，生成纯 UEFI ISO。
 - SQUASHFS_COMPRESSION — xz（默认）、zstd、gzip、lzo 或 lz4。
 - KEEP_DOWNLOADED_RPMS — 在多次构建间复用下载的包（默认 1）。
 
@@ -67,10 +67,10 @@ Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提
 
 ## ISO 内容
 
-- 仅 Fedora 基础包（fedora-release、kernel-core、dracut + dracut-config-generic + dracut-live、NetworkManager、核心命令行工具、GRUB/UEFI 引导程序：grub2-pc、grub2-efi-x64、shim-x64）。
+- 仅 Fedora 基础包（fedora-release、kernel-core、dracut + dracut-config-generic + dracut-live、NetworkManager、核心命令行工具、按 TARGET_ARCH 匹配的 GRUB/UEFI 引导程序：x86_64 为 grub2-pc、grub2-efi-x64、shim-x64；aarch64 为 grub2-efi-aa64、shim-aa64，无 BIOS 引导）。
 - 无桌面环境、无品牌元素、除 en_US 外无语言包。
 - 通用、与硬件无关的 dracut initrd，启用 Live 根文件系统模块。
-- 由 lorax 生成的标准 Fedora Live 布局（LiveOS/squashfs.img、images/pxeboot/、EFI + BIOS 引导程序）
+- 由 lorax 生成的标准 Fedora Live 布局（LiveOS/squashfs.img、images/pxeboot/、x86_64 为 EFI + BIOS 引导程序，aarch64 仅 EFI）
 
 ## 代码介绍
 
@@ -80,7 +80,7 @@ Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提
 - shared.sh — 公共辅助函数。
 - customize.sh / menuconfig.sh — 编辑配置的终端界面。
 - clean_all.sh — 清理构建产物，但保留 RPM 缓存。
-- minimal.ks — 生成 ISO 时使用的 kickstart。
+- minimal.ks / minimal-aarch64.ks — 按 TARGET_ARCH 选择、生成 ISO 时使用的 kickstart。
 - mods/ — 在 rootfs 内按顺序执行的定制脚本，以及 install_all_mods.sh。
 - keys/ — 存放自定义仓库密钥。
 - test/ — 端到端测试脚本：test/test-xfce-build.sh（chroot → XFCE → make iso）和 test/test-cinnamon-build.sh（chroot → 肉桂 → make iso）。

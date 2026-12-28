@@ -22,10 +22,18 @@ DEPS := \
   gnupg2 \
   curl \
   wget2-wget \
-  util-linux \
   whiptail
 
+# Cross-architecture chroot execution (e.g. x86_64 host -> aarch64 target)
+# needs qemu-user-static and binfmt_misc registration. Native builds keep
+# DEPS_CROSS empty so their dependency list is unchanged.
+HOST_ARCH ?= $(shell uname -m)
 TARGET_ARCH ?= $(shell env -u TARGET_ARCH bash -c 'source ./args.sh; printf "%s\n" "$$TARGET_ARCH"')
+DEPS_CROSS :=
+ifneq ($(HOST_ARCH),$(TARGET_ARCH))
+DEPS_CROSS += qemu-user-static
+endif
+DEPS := $(DEPS) $(DEPS_CROSS)
 TARGET_FEDORA_VERSION ?= $(shell bash -c 'source ./args.sh; printf "%s\n" "$$TARGET_FEDORA_VERSION"')
 
 .PHONY: current clean bootstrap menuconfig customize cfg fix-perms chroot iso help
@@ -38,7 +46,7 @@ fix-perms:
 help:
 	@echo "Usage:"
 	@echo "  make          (or make current)   Build current Fedora base + ISO"
-	@echo "  make customize (or make cfg)      Set name, version, release, channel and repo (TUI)"
+	@echo "  make customize (or make cfg)      Set arch, name, version, release, channel and repo (TUI)"
 	@echo "  make fix-perms                    Restore executable bits and Unix line endings"
 	@echo "  make menuconfig                   Configure build options (TUI)"
 	@echo "  make clean                        Remove build artifacts (keeps RPM cache)"
@@ -90,6 +98,11 @@ bootstrap: fix-perms
 	  sudo dnf install -y $$missing; \
 	else \
 	  echo "[MAKE] All required packages are already installed."; \
+	fi
+	@if [ "$(HOST_ARCH)" != "$(TARGET_ARCH)" ]; then \
+	  echo "[MAKE] Cross-architecture build ($(HOST_ARCH) -> $(TARGET_ARCH)): registering qemu binfmt handlers..."; \
+	  sudo systemctl enable --now systemd-binfmt 2>/dev/null || \
+	    echo "[MAKE] Warning: could not start systemd-binfmt; ensure qemu-$(TARGET_ARCH)-static is registered in /proc/sys/fs/binfmt_misc."; \
 	fi
 
 menuconfig: fix-perms

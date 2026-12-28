@@ -11,6 +11,7 @@ source /root/mods/shared.sh
 source /root/mods/args.sh
 
 print_ok "Building variables for mods:"
+echo "TARGET_ARCH=$TARGET_ARCH"
 echo "TARGET_FEDORA_VERSION=$TARGET_FEDORA_VERSION"
 echo "TARGET_NAME=$TARGET_NAME"
 echo "TARGET_BUSINESS_NAME=$TARGET_BUSINESS_NAME"

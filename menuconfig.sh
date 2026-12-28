@@ -126,10 +126,20 @@ edit_build() {
             "back"   "< Back"
         case "$result" in
             arch)
-                local choice
-                choice=$($DIALOG --title "Target Architecture" --menu "Choose CPU architecture:" 0 0 2 \
-                    "x86_64" "Intel / AMD 64-bit" \
-                    "aarch64" "ARM 64-bit" 3>&1 1>&2 2>&3) && set_val TARGET_ARCH "$choice"
+                local choice arch_current
+                arch_current=$(get TARGET_ARCH)
+                if [[ "$arch_current" == "aarch64" ]]; then
+                    choice=$($DIALOG --title "Target Architecture" \
+                        --menu "Choose CPU architecture:\nCurrent: $arch_current\n\naarch64 is UEFI only; cross-building needs qemu-user-static." 0 0 2 \
+                        "aarch64" "ARM 64-bit (UEFI only)" \
+                        "x86_64" "Intel / AMD 64-bit" 3>&1 1>&2 2>&3) || continue
+                else
+                    choice=$($DIALOG --title "Target Architecture" \
+                        --menu "Choose CPU architecture:\nCurrent: $arch_current\n\naarch64 is UEFI only; cross-building needs qemu-user-static." 0 0 2 \
+                        "x86_64" "Intel / AMD 64-bit" \
+                        "aarch64" "ARM 64-bit (UEFI only)" 3>&1 1>&2 2>&3) || continue
+                fi
+                set_val TARGET_ARCH "$choice"
                 ;;
             cache)
                 local yn
