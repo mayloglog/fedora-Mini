@@ -426,6 +426,30 @@ hostonly="no"
 add_dracutmodules+=" dmsquash-live "
 CONF
 
+# hostonly="no" normally includes every available kernel driver, but do not
+# rely on that default alone: pin the virtual-machine storage/network drivers
+# explicitly so Hyper-V Gen 2 (virtual DVD on synthetic SCSI), VMware,
+# QEMU/KVM and Xen stay bootable even if dracut's defaults or omit_drivers
+# change. hv_vmbus comes first because the other hv_* modules depend on it.
+# Only modules present under /lib/modules/$kernel_version are added, so this
+# is safe on aarch64 as well.
+vm_drivers="hv_vmbus hv_storvsc hv_netvsc \
+    vmw_pvscsi vmxnet3 mptspi mptsas \
+    virtio_blk virtio_scsi virtio_pci virtio_net \
+    nvme xen_blkfront xen_netfront sd_mod sr_mod cdrom"
+added_drivers=""
+for drv in $vm_drivers; do
+    if find "/lib/modules/$kernel_version" -type f -name "${drv}.ko*" \
+        -print -quit 2>/dev/null | grep -q .; then
+        added_drivers="$added_drivers $drv"
+    fi
+done
+if [[ -n "$added_drivers" ]]; then
+    printf 'add_drivers+="%s "\n' "$added_drivers" \
+        >> /etc/dracut.conf.d/99-fedora-live.conf
+    print_ok "Pinned virtual-machine drivers: $added_drivers"
+fi
+
 initrd="/boot/initramfs-$kernel_version.img"
 print_ok "Running dracut for kernel $kernel_version..."
 dracut -f --kver "$kernel_version" "$initrd"
@@ -472,6 +496,16 @@ if ! has_live_module; then
         exit 1
     fi
 fi
+
+# Print the hypervisor/storage drivers that actually landed in the final
+# initrd so a VM boot failure can be diagnosed from the build log. Capture the
+# listing first: grep -q under pipefail can SIGPIPE lsinitrd and fail the step.
+print_info "Hypervisor and storage drivers in $initrd:"
+initrd_contents=$(lsinitrd "$initrd" 2>&1 || true)
+printf '%s\n' "$initrd_contents" | grep -E \
+    'hv_vmbus|hv_storvsc|hv_netvsc|vmw_pvscsi|virtio_blk|xen_blkfront|nvme|sd_mod|sr_mod' \
+    || print_warn "No expected hypervisor/storage drivers confirmed in $initrd"
+
 print_ok "Live initrd check finished for $kernel_version"
 EOF
     sudo chmod +x "$host_stage/rebuild.sh"

@@ -19,6 +19,7 @@
 | 宿主缺 `mkfs.ext4` / `lorax` 等 | 依赖 | [D1](#d1-bootstrap-只在-make-里跑) |
 | `moddep.lst` / `iproute2` / GPG key 找不到 | 包名与路径 | [D5](#d5-早期-rootfs-引导的三个包名--路径坑12-09-白天修复) |
 | 启动时 `Media check failed` | Lorax 模板 | [E. ISO 启动与 Lorax 模板](#e-iso-启动与-lorax-模板) |
+| Hyper-V / VMware / VirtualBox / QEMU / Xen 下卡在找 Live 卷 | 虚拟机 initrd 驱动 | [E4](#e4-虚拟机启动hyper-v-与其他-hypervisor-的存储驱动) |
 | 启动到图形但无登录提示 / audit 刷屏 | rootfs 服务 | [F. rootfs 与服务](#f-rootfs-与服务) |
 | 账号密码都对却 `Login incorrect` / liveuser 看不到 | PAM / Live 用户 | [F1](#f1-live-账号开机创建而不是构建时创建) |
 | 桌面弹 `Unable to contact settings server` | XFCE D-Bus | [G. 桌面定制](#g-桌面定制) |
@@ -161,7 +162,7 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 - `dnf --installroot` 不跑 `kernel-install` `%post`，没有 `/boot/vmlinuz-*`；lmc 的 `findkernels` 只扫 `/boot`，会报 `No kernels found`。脚本从 `/lib/modules/<kver>/vmlinuz` 复制出正确文件名。
 - Fedora 45 的签名 EFI 加载器在独立的 `grub2-efi-x64-cdboot` 子包；lorax 只有在 rootfs 里找到 `gcd*.efi` 才会生成 `EFI/BOOT`。`ensure_live_gcd_efi()` 从 `/usr/lib/efi/grub2` 恢复官方 **pesign 签名**文件。
 - **不要用 `grub2-mkimage` 自己重建** `gcd*.efi`：会丢签名、完整模块集和 SBAT 元数据。
-- dracut 配置 `hostonly="no"` + `add_dracutmodules+=" dmsquash-live "`，确保 initrd 与硬件无关。
+- dracut 配置 `hostonly="no"` + `add_dracutmodules+=" dmsquash-live "`，确保 initrd 与硬件无关；`rebuild.sh` 还会按实际内核模块动态追加 `add_drivers+=" ... "` 固定虚拟机存储/网络驱动（见 [E4](#e4-虚拟机启动hyper-v-与其他-hypervisor-的存储驱动)），不依赖 `hostonly="no"` 的默认行为。
 - `has_live_module()` 先抓完整 `lsinitrd -m` 输出再 grep：因为脚本开了 `pipefail`，用 `grep -q` 会让 `lsinitrd` 收到 SIGPIPE，导致明明找到了模块却判失败。不要改回 `grep -q`。
 - 若 `lsinitrd` 无法确认但 `dracut --list-modules` 有 `dmsquash-live`，只警告不阻断（lorax 会再生成一次）；只有模块压根没装才失败。
 
@@ -207,6 +208,16 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 ### E3. 不要照搬 Ubuntu 的 `boot=casper` / `iso-scan/filename`
 
 本项目是 Fedora 原生 dracut + `dmsquash-live` 启动栈，不是 casper。GRUB 里是 `root=live:CDLABEL=FEDORA_LIVE`；加 `iso-scan/filename` 或 `boot=casper` 只会把启动弄坏。
+
+### E4. 虚拟机启动：Hyper-V 与其他 Hypervisor 的存储驱动
+
+> 来源：对照 [arch-mini 的 Hyper-V 坑](../arch-mini/docs/PITFALLS.zh-CN.md) 自查后加固；**尚未在各虚拟机实机启动验证**，下面记录的是配置层面的风险与当前固化对策。
+
+- **arch-mini 的症状**：同一 ISO 在 VirtualBox 能启动，在 Hyper-V Gen 2（虚拟 DVD 走合成 SCSI）却卡在 `Waiting 10 seconds for device /dev/disk/by-uuid/<ISO_UUID>`，随后落入 `rootfs ~#`；根因是 `mkinitcpio autodetect` 只看到构建宿主的设备，initramfs 缺 `hv_vmbus` / `hv_storvsc`。`tdx: TDX not supported by the host platform` 是无关提示。
+- **本项目的差异与风险**：dracut 配置 `hostonly="no"` 且安装了 `dracut-config-generic`，默认会纳入通用驱动，**不存在 `autodetect` 那种必然失败的根因**；但原先没有显式 `add_drivers`，也没有 `lsinitrd` 对 `hv_*` 的校验，属于"靠默认行为生效、无防回归保障"。若真缺合成存储驱动，症状是 dracut 卡在 `root=live:CDLABEL=FEDORA_LIVE` 后掉紧急 shell（不是 casper 的 `(initramfs)`）。
+- **当前对策**：`rebuild_dracut_initrd_from_rootfs()` 生成的 `rebuild.sh` 在 `/etc/dracut.conf.d/99-fedora-live.conf` 追加 `add_drivers+=" ... "`，涵盖 `hv_vmbus hv_storvsc hv_netvsc`（`hv_vmbus` 排最前）、VMware（`vmw_pvscsi vmxnet3 mptspi mptsas`）、QEMU/KVM（`virtio_blk virtio_scsi virtio_pci virtio_net`）、`nvme`、Xen（`xen_blkfront xen_netfront`）及 `sd_mod sr_mod cdrom`。驱动列表按 `/lib/modules/$kernel_version` 实际存在的 `.ko*` 动态筛选，aarch64 上不会写入不存在的模块；不要加内核未编译的 `hv_blkvsc`（Hyper-V 合成 DVD/磁盘由 `hv_storvsc` 提供）。
+- **构建期验证**：`rebuild.sh` 末尾用 `lsinitrd` 打印最终 initrd 中实际包含的 `hv_*` / `vmw_pvscsi` / `virtio_blk` / `xen_blkfront` / `nvme` / `sd_mod` / `sr_mod`，可直接从构建日志核对。注意 `lorax`/`livemedia-creator` 还会为 ISO 再生成一次 Live initrd；若需核对**最终 ISO** 里的驱动，请挂载 ISO 后对其 `images/pxeboot/initrd.img` 跑 `lsinitrd`。
+- **引导封装自查**：x86_64 由 lorax 生成 BIOS + UEFI 双引导（签名 `gcdx64.efi` → `EFI/BOOT/grubx64.efi`），覆盖 VirtualBox/VMware/Hyper-V Gen 1/Gen 2；aarch64 为纯 UEFI（`gcdaa64.efi`），Hyper-V Gen 2 on ARM 同样依赖上述 `hv_*` 驱动。
 
 ---
 
