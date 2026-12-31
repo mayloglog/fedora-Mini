@@ -444,6 +444,23 @@ make iso
 
 在虚拟机里从 OEM 入口启动，依次确认：① 安装器正常起来且能识别安装源；② 走完安装后重启不建普通用户；③ 首启自动弹 Initial Setup 并能建用户设密码；④ 向导完成后不再弹、能正常登录。四项都过才算通。
 
+### 安装后清理：Anaconda 不会自动删除
+
+从本项目的 Live ISO 安装到硬盘时，Anaconda 的 live payload 是把 live rootfs 内容 rsync 到目标系统，因此 **Anaconda、Initial Setup 以及 live 专属服务都会被原样保留在装好的系统里，不会自动卸载**。Fedora 官方「安装后自动移除 Anaconda」的请求（[Bug 1636796](https://bugzilla.redhat.com/show_bug.cgi?id=1636796)、[Bug 2218466](https://bugzilla.redhat.com/show_bug.cgi?id=2218466)）多年未实现、均以 EOL 关闭，Fedora 45 也无自动清理机制；只有 DVD / netinstall 按仓库装包的路线才不会带入安装器。
+
+在**装好的目标系统**里按需手动卸载：
+
+```bash
+sudo dnf remove --dry-run 'anaconda*' 'initial-setup*'   # 先预览连带依赖
+sudo dnf -y remove 'anaconda*' 'initial-setup*'
+```
+
+与 OEM 路线的取舍：
+
+- 路线 A 依赖 **Initial Setup** 完成首启建用户，所以**首启向导跑完之前不要删 `initial-setup` / `initial-setup-gui`**；可先只删 `anaconda*`，等用户建好、向导不再弹之后再卸 `initial-setup*`。
+- 路线 C 用 `oem-firstboot` 自建向导，则 Anaconda 与 `initial-setup*` 都可以在安装完成后一起卸掉，并顺手清理 `create-live-user.service` 与 `50-autologin.conf`（第 5 步已在 `%post` 中禁用）。
+- `dnf remove` 会连带删除 `blivet*`、`libreport-anaconda`、`NetworkManager-team` 等依赖，先跑 `--dry-run` 看清范围再确认。
+
 ### 三个必须实测的点（本机无法替你验证）
 
 1. **安装源识别**：`--fs-image` 布局下 Anaconda 能否认出 payload 源，取决于第 2 步看到的实际目录结构，`inst.repo=` 要按实测结果写。

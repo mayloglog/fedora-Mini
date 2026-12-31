@@ -153,7 +153,51 @@ autologin-user-timeout=0
 sudo cp -L /etc/resolv.conf new_building_os/etc/resolv.conf
 ```
 
-## 9. 排查建议
+## 9. 可选：把 Fedora 官方 ISO 安装器（Anaconda）装进定制 ISO
+
+本项目用 `livemedia-creator --fs-image` 打包，默认**不包含** Anaconda，生成的 ISO 只能进 Live 桌面，不能直接把系统装到硬盘。若希望 ISO 兼具安装器功能，在 chroot 里按需执行下面其中一组：
+
+```bash
+# TUI 路线（轻，适合极简底座）：安装器文本界面 + 文本首启向导
+dnf -y install anaconda anaconda-tui initial-setup
+
+# GUI 路线（接近官方安装体验，但会拉进 gtk3、anaconda-gui 与多个 wayland 后端包，体积明显增大）
+# dnf -y install anaconda anaconda-gui initial-setup initial-setup-gui
+```
+
+> `initial-setup-gui` 会连带安装 `initial-setup-gui-wayland-*`（generic/cosmic/plasma/sway/miriway/miracle）等后端，装前先用 `dnf info` 确认可接受的体积增量。
+
+装完先核对安装器入口是否真的存在（Fedora 45 官方源里提供 `/usr/bin/liveinst` 的包名可能变化，不要假定某个包名一定存在）：
+
+```bash
+command -v liveinst || dnf provides '*/bin/liveinst'
+rpm -ql anaconda 2>/dev/null | grep -E 'bin/(anaconda|liveinst)$'
+```
+
+要点：
+
+- `minimal.ks` 只是 `livemedia-creator --fs-image` 读取分区大小用的，**不是**安装用户系统时的 kickstart；不要改它，安装用 ks 要另写。
+- `--fs-image` 布局下 Anaconda 能否识别 ISO 内的安装源必须实测（挂载 ISO 看 `LiveOS/` 与 `squashfs*`，进 Live 会话跑 `liveinst --repo=hd:LABEL=FEDORA_LIVE:/` 或按实测路径调整）；若识别不了，这个 ISO 就不能直接当安装介质。
+- 若要进一步做「双启动项 / OEM 安装 / 首启建用户」，完整步骤见 `docs/cinnamon-customization.md` 的「在定制 ISO 中加入官方安装器（Anaconda）与 OEM 安装」；其中 `%post` 需在 OEM kickstart 里禁用 `create-live-user.service` 与 `/etc/lightdm/lightdm.conf.d/50-autologin.conf`，避免自动登录盖掉首启向导。
+- 装完 Anaconda 后重新执行 `make iso`，并务必按上面的入口检查与安装源实测结果验收。
+
+### 装完后 Anaconda 会自动删除吗？
+
+**不会。** 从 Live ISO 安装到硬盘时，Anaconda（live payload）是把 live rootfs 的内容直接 rsync 到目标系统，因此 rootfs 里装的 `anaconda*`、`anaconda-live`、`initial-setup*` 以及 live 专属服务都会一并留在装好的系统里。Fedora 官方关于「安装后自动移除 Anaconda」的请求（[Bug 1636796](https://bugzilla.redhat.com/show_bug.cgi?id=1636796)、[Bug 2218466](https://bugzilla.redhat.com/show_bug.cgi?id=2218466)）长期未实现、均以 EOL 关闭，Fedora 45 也没有查到自动清理机制。只有 DVD / netinstall 那种按仓库装包的路线才不会把 Anaconda 带进目标系统。
+
+在**装好的目标系统**里按需手动卸载：
+
+```bash
+sudo dnf remove --dry-run 'anaconda*' 'initial-setup*'   # 先预览会连带删掉哪些依赖
+sudo dnf -y remove 'anaconda*' 'initial-setup*'
+```
+
+两点注意：
+
+- `anaconda*` 会连带卸掉 `blivet*`、`libreport-anaconda`、`NetworkManager-team` 等依赖，属正常；务必先看 `dnf remove --dry-run` 的输出。
+- 若要靠 **Initial Setup** 做首次建用户，先只删 `anaconda*`，等首启向导跑完再卸 `initial-setup*`；若首启用的是自写向导，两者可一起卸。此外 `create-live-user.service` 与 `/etc/lightdm/lightdm.conf.d/50-autologin.conf` 也会从 live rootfs 带进目标系统，需在 OEM kickstart 的 `%post` 里禁用（见 `docs/cinnamon-customization.md` 第 5 步）。
+
+## 10. 排查建议
 
 - **弹 `Unable to contact settings server`**：确认 `dbus-x11` 已装、session bus 已启用。
 - **弹 `XFCE PolicyKit Agent`**：`polkit.service` 未启用或 `polkit` 未安装，导致 agent 无法向 polkitd 注册。
