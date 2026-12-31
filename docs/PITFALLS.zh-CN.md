@@ -2,7 +2,7 @@
 
 > 适用对象：在多台机器上继续推进本项目的自己 / 协作者 / 其他 AI 开发助手。
 > 本文只记录**实际踩过的坑**与**当前代码中已固化的对策**，不重复 README 的基础用法。
-> 对应代码状态：`main` HEAD `0258771`（2026-12-13），与 `origin/main` 同步（0/0）。`ba2ab1a`（2026-12-11）之后的提交只改了 README 和本文，构建脚本未变。
+> 对应代码状态：以撰写本文时的 HEAD 为准（2026-12-13，`main` 与 `origin/main` 同步）；2026-12-11 之后的提交只改了 README 和本文，构建脚本未变。
 > 仓库：`https://github.com/mayloglog/fedora-Mini.git`，分支 `main`。
 
 ---
@@ -190,7 +190,7 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
   5. 构建前断言整个模板树无 `rd.live.check` 残留，否则直接失败；
   6. `livemedia-creator` 传 `--lorax-templates "$LORAX_TEMPLATE_DIR"`。
 - `lorax-templates/` 是生成物，`make clean` 会删除；不要手工编辑它，改 `build.sh`。
-- **仍看到 media check 报错 = 启动的是旧 ISO**。验证方式：
+- **仍看到 media check 报错 = 启动的是旧 ISO**。验证方式（假设你的挂载路径为 `/mnt`，请按实际替换）：
 
   ```bash
   sudo mount -o loop dist/*.iso /mnt
@@ -379,11 +379,12 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 ## L. 本机开发踩坑补充（Windows 宿主）
 
 > 本章由**本机 2026-12-03～12-11 的开发日志**补充。A～K 由另一台机器在 12-13 整理，已覆盖绝大多数构建/CI 坑；这里只收录本机特有、正文尚未成段记录的部分。
-> 本机代码状态：`HEAD c344bb0`，与 `origin/main` 同步（0/0），下文涉及的修复均已提交推送。文档开头标注的 `0258771` 是 A～K 作者写文档时的状态，之后本仓库又有一次 `Update PITFALLS.zh-CN.md` 和两次 `Add files via upload`，不必按它回退。
+> 脱敏约定：下文出现的 Windows / 虚拟机路径（如 `D:\GitHub\...`、`/mnt/D`）均为**假设示例，假设你的路径为所写值**，请按自己的实际路径替换。
+> 本章代码状态：下文涉及的修复均已提交推送。文档开头标注的是 A～K 作者写文档时的状态，之后本仓库又有若干文档与上传提交，不必按旧状态回退。
 
 ### L0. 本机最大的限制：没有 Fedora 构建机
 
-本机是 **Windows + Git Bash**，工作区在 `D:\GitHub\fedora-Mini`。这里跑不了 `dnf`、`build.sh`、`livemedia-creator`、chroot mount，`make` 根本无法执行。因此：
+假设开发环境是 **Windows + Git Bash**，假设你的路径为 `D:\GitHub\fedora-Mini`（示例，请按实际替换）。这里跑不了 `dnf`、`build.sh`、`livemedia-creator`、chroot mount，`make` 根本无法执行。因此：
 
 - 本机 AI 能做的验证只有静态项：`bash -n`、把内嵌 heredoc 提取出来单独 `bash -n`、YAML 解析、stub 测试、静态 call-tree 检查。
 - **实际构建与启动验证由用户在 Fedora 机器或 GitHub Actions 上完成**。不要声称"已验证构建成功"；验证到哪一步就如实说到哪一步。
@@ -393,8 +394,8 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 
 用户的主工作流之一是**用 fork `cubic_fedora` 直接在生成好的 ISO 上定制**，而不是纯 `make chroot`。这条路线上踩过的坑：
 
-- **旧模型**（`ba2ab1a` 之前，用户 `fedora` 在构建时由 `useradd -m` 创建）：`/etc/skel` 只在 `useradd -m` 那一刻复制**一次**。之后往 skel 放文件、或删除家目录再重建，`/home/fedora` 都不会重新填充——Ubuntu/casper 每次开机重建 live 用户才有"skel 每次生效"的效果。当时正确做法是**直接把 dotfiles / `.config` 拷进 `/home/fedora` 并 `chown fedora:fedora`**。
-- **新模型**（`ba2ab1a` 之后，`liveuser` 开机由 `create-live-user.service` 创建）：家目录每次开机从 `/etc/skel` 现造，所以现在往 skel 放定制文件**会生效**。不要用旧模型的"skel 无效"经验去判断新镜像。
+- **旧模型**（引入 `liveuser` 开机创建机制之前，用户 `fedora` 在构建时由 `useradd -m` 创建）：`/etc/skel` 只在 `useradd -m` 那一刻复制**一次**。之后往 skel 放文件、或删除家目录再重建，`/home/fedora` 都不会重新填充——Ubuntu/casper 每次开机重建 live 用户才有"skel 每次生效"的效果。当时正确做法是**直接把 dotfiles / `.config` 拷进 `/home/fedora` 并 `chown fedora:fedora`**。
+- **新模型**（引入 `liveuser` 开机创建机制之后，`liveuser` 开机由 `create-live-user.service` 创建）：家目录每次开机从 `/etc/skel` 现造，所以现在往 skel 放定制文件**会生效**。不要用旧模型的"skel 无效"经验去判断新镜像。
 - 判断镜像属于哪种模型：在 Cubic chroot 里 `id liveuser`——**能查到**是旧镜像（构建时建账号、**skel 无效**）；**查不到**是新镜像（开机建账号、**skel 生效**）。
 - 图形设置的两个老坑仍然成立：`~/.config/dconf/user` 是**二进制 GVariant 库**，整文件拷贝属主不对时会被忽略，可靠做法是源机 `dconf dump / > cfg.ini`、目标 `dconf load / < cfg.ini`；SELinux enforcing 时拷进去的文件可能读不到，需要 `restorecon -RF /home/<user> /etc/skel`。
 
@@ -475,7 +476,7 @@ grep -n 'rd.live.check\|set default' build.sh
 ls mods/*/install.sh
 bash -n build.sh && bash -n test/test-xfce-build.sh && bash -n test/test-cinnamon-build.sh
 
-# 验证 ISO 启动项
+# 验证 ISO 启动项（假设你的挂载路径为 /mnt，请按实际替换）
 sudo mount -o loop dist/*.iso /mnt
 grep -R 'rd.live.check\|set default' /mnt/boot/grub2/grub.cfg /mnt/EFI/BOOT/grub.cfg
 ```

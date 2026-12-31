@@ -356,7 +356,7 @@ dnf -y install anaconda anaconda-tui initial-setup
 
 **第 2 步：查清 ISO 里的安装源布局（本机无法替你验证，必须实测）**
 
-官方 Live ISO 的 `liveinst` 会自动把 ISO 内的 squashfs 挂成 Anaconda 的安装源。本项目用 `--fs-image` 打包，布局可能不同。先把生成的 ISO 挂上看清楚，再决定 `inst.repo=` 怎么写：
+官方 Live ISO 的 `liveinst` 会自动把 ISO 内的 squashfs 挂成 Anaconda 的安装源。本项目用 `--fs-image` 打包，布局可能不同。先把生成的 ISO 挂上看清楚，再决定 `inst.repo=` 怎么写（假设你的挂载路径为 `/mnt/fm-iso`，请按实际替换）：
 
 ```bash
 mkdir -p /mnt/fm-iso
@@ -381,7 +381,7 @@ rpm -ql anaconda 2>/dev/null | grep -E 'bin/(anaconda|liveinst)$'
 
 **第 3 步：写两份安装用 kickstart，放进 ISO 可访问位置**
 
-普通版 `normal.ks` 按你平时装系统的写法建用户。OEM 版 `oem.ks` 的关键是**不写 `user` 行**，并加 `firstboot --enable`：
+普通版 `normal.ks` 按你平时装系统的写法建用户。OEM 版 `oem.ks` 的关键是**不写 `user` 行**，并加 `firstboot --enable`（以下假设你的临时目录为 `/tmp/fm-ks`，请按实际替换）：
 
 ```bash
 mkdir -p /tmp/fm-ks
