@@ -1,0 +1,266 @@
+#!/bin/bash
+# Calamares shellprocess @final -- runs CHROOTED in the target system after
+# locale/users. Converts the copied fedora-Mini Live rootfs into a normal,
+# disk-bootable Fedora installation.
+#
+# Usage: calamares-final <username>
+set -euo pipefail
+TARGET_USER="${1:-}"
+
+log() { printf '[fedora-mini final] %s\n' "$*"; }
+warn() { printf '[fedora-mini final] WARN: %s\n' "$*" >&2; }
+die() { printf '[fedora-mini final] ERROR: %s\n' "$*" >&2; exit 1; }
+
+log "turning Live rootfs into a disk system (user: ${TARGET_USER:-none})"
+
+# Calamares binds /dev /proc /sys, but be defensive.
+mountpoint -q /dev  || mount -t devtmpfs devtmpfs /dev   2>/dev/null || true
+mountpoint -q /proc || mount -t proc proc /proc           2>/dev/null || true
+mountpoint -q /sys  || mount -t sysfs sys /sys            2>/dev/null || true
+
+# 1. Derive the installed kernel version from /lib/modules.
+# NEVER use `uname -r` here: inside a chroot it returns the HOST kernel.
+KVER="$(find /lib/modules -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -V | tail -1 || true)"
+[[ -n "$KVER" ]] || die "no kernel modules directory found under /lib/modules"
+log "target kernel: $KVER"
+
+case "$KVER" in
+    *.aarch64) TARGET_ARCH=aarch64 ;;
+    *.x86_64)  TARGET_ARCH=x86_64 ;;
+    *)         TARGET_ARCH="$(uname -m 2>/dev/null || printf 'x86_64')" ;;
+esac
+log "target architecture: $TARGET_ARCH"
+
+# 2. Drop the Live-only dmsquash-live dracut module while KEEPING hostonly="no"
+#    and the hypervisor add_drivers whitelist added by build.sh.
+log "removing dmsquash-live from dracut configuration"
+for conf in /etc/dracut.conf /etc/dracut.conf.d/*.conf; do
+    [[ -f "$conf" ]] || continue
+    grep -q 'dmsquash-live' "$conf" || continue
+    sed -i -E '/^[[:space:]]*add_dracutmodules/ s/[[:space:]]+dmsquash-live//g' "$conf"
+    sed -i -E '/^[[:space:]]*add_dracutmodules/ s/dmsquash-live[[:space:]]*//g' "$conf"
+done
+if grep -qsE '^[[:space:]]*add_dracutmodules.*dmsquash-live' \
+        /etc/dracut.conf /etc/dracut.conf.d/*.conf 2>/dev/null; then
+    die "failed to remove dmsquash-live from dracut configuration"
+fi
+
+command -v dracut >/dev/null || die "dracut missing in rootfs"
+INITRD="/boot/initramfs-$KVER.img"
+log "rebuilding initramfs without dmsquash-live: $INITRD"
+timeout 600 dracut -f "$INITRD" "$KVER" || \
+    die "dracut timed out or failed while rebuilding $INITRD"
+[[ -s "$INITRD" ]] || die "dracut produced an empty/missing $INITRD"
+if command -v lsinitrd >/dev/null 2>&1 && \
+   lsinitrd -m "$INITRD" 2>/dev/null | grep -qx 'dmsquash-live'; then
+    die "$INITRD still contains the dmsquash-live module; disk boot would look for FEDORA_LIVE"
+fi
+
+# 2b. Normalize BootLoaderSpec entries. Cubic / kernel-install run inside the
+#     build chroot can write the build-host path prefix into the linux/initrd
+#     lines (e.g. "/fedor/custom-root/boot/vmlinuz-..." when the rootfs lived
+#     at /mnt/A3/fedor/custom-root). On the installed disk GRUB then fails with
+#     `file "/.../boot/vmlinuz-..." not found` and `you need to load the kernel
+#     first`. Strip any prefix up to /boot/ and pin root= to the target UUID.
+log "normalizing BLS boot entries"
+ROOT_UUID="$(awk '$2 == "/" && $1 ~ /^UUID=/ {sub(/^UUID=/, "", $1); print $1; exit}' \
+    /etc/fstab 2>/dev/null || true)"
+for entry in /boot/loader/entries/*.conf; do
+    [[ -f "$entry" ]] || continue
+    kv="$(sed -n 's/^version[[:space:]]\+//p' "$entry" | head -1 || true)"
+    if [[ -z "$kv" || ! -f "/boot/vmlinuz-$kv" ]]; then
+        log "removing stale BLS entry $entry (kernel $kv missing)"
+        rm -f "$entry"
+        continue
+    fi
+    sed -i -E \
+        -e 's|^(linux[[:space:]]+).*/boot/|\1/boot/|' \
+        -e 's|^(initrd[[:space:]]+).*/boot/|\1/boot/|' \
+        "$entry"
+    if [[ -n "$ROOT_UUID" ]]; then
+        if sed -n 's/^options[[:space:]]//p' "$entry" | grep -q 'root='; then
+            sed -i -E "s|root=[^[:space:]]+|root=UUID=$ROOT_UUID|" "$entry"
+        else
+            sed -i -E "s|^options[[:space:]].*|& root=UUID=$ROOT_UUID|" "$entry"
+        fi
+    fi
+done
+
+# 3. Bootloader.
+command -v grub2-install >/dev/null || die "grub2-install missing in rootfs"
+command -v grub2-mkconfig >/dev/null || die "grub2-mkconfig missing in rootfs"
+
+# Strip Live-only kernel parameters from GRUB_CMDLINE_LINUX; grub2-mkconfig
+# will generate root=UUID=<target root> from /etc/fstab.
+if [[ -f /etc/default/grub ]]; then
+    if grep -qE '^[[:space:]]*GRUB_CMDLINE_LINUX=' /etc/default/grub; then
+        sed -i -E 's/^[[:space:]]*GRUB_CMDLINE_LINUX=.*/GRUB_CMDLINE_LINUX=""/' /etc/default/grub
+    else
+        printf '\nGRUB_CMDLINE_LINUX=""\n' >> /etc/default/grub
+    fi
+    # os-prober scans all attached disks (including the booted Live ISO) and
+    # can stall grub2-mkconfig inside the chroot; not needed on a fresh install.
+    if grep -qE '^[[:space:]]*GRUB_DISABLE_OS_PROBER=' /etc/default/grub; then
+        sed -i -E 's/^[[:space:]]*GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=true/' /etc/default/grub
+    else
+        printf 'GRUB_DISABLE_OS_PROBER=true\n' >> /etc/default/grub
+    fi
+fi
+
+if [[ -d /sys/firmware/efi ]]; then
+    # The FAT32 ESP may be mounted at /boot/efi (guided layout) or directly at
+    # /boot (common manual layout). Detect by filesystem type, never assume.
+    ESP_DIR=""
+    for cand in /boot/efi /boot; do
+        ft="$(findmnt -n -o FSTYPE "$cand" 2>/dev/null || true)"
+        case "$ft" in
+            vfat|fat*|msdos) ESP_DIR="$cand"; break ;;
+        esac
+    done
+    [[ -n "$ESP_DIR" ]] || \
+        die "no FAT32 EFI partition mounted at /boot/efi or /boot; create a >=512M fat32 partition with mount point /boot/efi (or /boot)"
+
+    case "$TARGET_ARCH" in
+        aarch64) GRUB_TARGET=aarch64-efi; EFI_LOADER=BOOTAA64.EFI; GRUB_EFI_BIN=grubaa64.efi ;;
+        *)       GRUB_TARGET=x86_64-efi;  EFI_LOADER=BOOTX64.EFI;  GRUB_EFI_BIN=grubx64.efi ;;
+    esac
+    # --force is required because grub2-install on Fedora refuses to write an
+    # unsigned EFI binary while Secure Boot is enabled. The fedora-Mini Live ISO
+    # itself uses unsigned removable bootloaders, so target firmware must have
+    # Secure Boot disabled; a signed shim/grub chain is not shipped here.
+    log "installing UEFI GRUB ($GRUB_TARGET, --removable --force, esp: $ESP_DIR)"
+    mkdir -p "$ESP_DIR/EFI/BOOT"
+    grub2-install --target="$GRUB_TARGET" --efi-directory="$ESP_DIR" \
+        --removable --recheck --force
+    if [[ ! -f "$ESP_DIR/EFI/BOOT/$EFI_LOADER" && -f "$ESP_DIR/EFI/BOOT/$GRUB_EFI_BIN" ]]; then
+        cp "$ESP_DIR/EFI/BOOT/$GRUB_EFI_BIN" "$ESP_DIR/EFI/BOOT/$EFI_LOADER"
+    fi
+    [[ -f "$ESP_DIR/EFI/BOOT/$EFI_LOADER" ]] || \
+        die "$ESP_DIR/EFI/BOOT/$EFI_LOADER missing after grub2-install"
+
+    # Some firmware only scans the fallback loader; ensure an EFI-side grub.cfg
+    # exists so it never drops into `grub rescue>`. Support both ESP mount
+    # layouts: /boot/efi (target config at /boot/grub2/grub.cfg) and /boot
+    # (target config at /grub2/grub.cfg from the ESP's point of view).
+    cat > "$ESP_DIR/EFI/BOOT/grub.cfg" <<'EOF'
+search --no-floppy --file --set=root /grub2/grub.cfg
+if [ -e ($root)/grub2/grub.cfg ]; then
+  set prefix=($root)/grub2
+  configfile $prefix/grub.cfg
+else
+  search --no-floppy --file --set=root /boot/grub2/grub.cfg
+  set prefix=($root)/boot/grub2
+  configfile $prefix/grub.cfg
+fi
+EOF
+elif [[ "$TARGET_ARCH" == "x86_64" ]]; then
+    # BIOS/Legacy: on GPT disks grub2-install --target=i386-pc REQUIRES a
+    # 1-2MiB bios_grub (ef02) partition; otherwise it refuses blocklists.
+    BOOT_DISK="$(findmnt -n -o SOURCE / 2>/dev/null | sed -E 's/p?[0-9]+$//' || true)"
+    [[ -n "$BOOT_DISK" && -b "$BOOT_DISK" ]] || \
+        die "cannot determine boot disk from findmnt: '$BOOT_DISK'"
+    PTTYPE="$(blkid -p -s PTTYPE -o value "$BOOT_DISK" 2>/dev/null || true)"
+    if [[ "$PTTYPE" == "gpt" ]] && \
+       ! parted -s "$BOOT_DISK" print 2>/dev/null | grep -qi 'bios_grub'; then
+        log "GPT disk $BOOT_DISK has no BIOS Boot Partition; creating one in leading free space"
+        read -r free_start free_end <<< "$(parted -m -s "$BOOT_DISK" unit s print free 2>/dev/null |
+            awk -F: '$NF ~ /^free;?$/ { gsub(/s/, "", $2); gsub(/s/, "", $3); print $2, $3; exit }')"
+        [[ -n "${free_start:-}" && -n "${free_end:-}" && $((free_end - free_start)) -ge 1024 ]] || \
+            die "no usable free space before the first partition on $BOOT_DISK for a BIOS Boot Partition; create a 1-2MiB partition with the bios_grub flag in the partitioner"
+        command -v parted >/dev/null || die "parted missing in rootfs"
+        parted -s -a none "$BOOT_DISK" unit s mkpart primary "${free_start}s" "${free_end}s" || \
+            die "failed to create BIOS Boot Partition on $BOOT_DISK"
+        new_part="$(parted -m -s "$BOOT_DISK" unit s print | awk -F: -v s="${free_start}s" '$2 == s {print $1; exit}')"
+        [[ -n "$new_part" ]] || die "cannot locate the new BIOS Boot Partition on $BOOT_DISK"
+        parted -s "$BOOT_DISK" set "$new_part" bios_grub on || \
+            die "failed to set bios_grub flag on partition $new_part"
+        partprobe "$BOOT_DISK" 2>/dev/null || true
+        udevadm settle 2>/dev/null || true
+    fi
+    log "installing BIOS GRUB to $BOOT_DISK"
+    grub2-install --target=i386-pc --recheck "$BOOT_DISK"
+else
+    die "aarch64 has no BIOS boot path; boot the installer in UEFI mode"
+fi
+
+log "generating /boot/grub2/grub.cfg"
+grub2-mkconfig -o /boot/grub2/grub.cfg
+
+# 4. Security: the Live root has an empty password + nullok in authselect's
+#    generated PAM stacks. Lock root and strip nullok via --follow-symlinks so
+#    the authselect symlinks are not replaced by plain files.
+log "locking root and removing PAM nullok"
+passwd -l root 2>/dev/null || true
+for pam_file in /etc/pam.d/system-auth /etc/pam.d/password-auth; do
+    [[ -f "$pam_file" ]] || continue
+    if ! sed -i --follow-symlinks -E 's/[[:space:]]+nullok_secure//g; s/[[:space:]]+nullok//g' "$pam_file"; then
+        warn "could not strip nullok from $pam_file"
+    fi
+done
+if [[ -f /etc/ssh/sshd_config ]]; then
+    sed -i -E 's/^[[:space:]]*PermitRootLogin[[:space:]].*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
+fi
+
+# 5. Disable Live-only user creation, autologin and sudo grant.
+log "disabling liveuser creation and autologin"
+systemctl disable --now create-live-user.service 2>/dev/null || true
+rm -f /etc/sudoers.d/10-liveuser-live
+
+# Calamares' sudoersGroup0 drop-in is not reliably written; install an explicit
+# sudoers rule for wheel and validate it with visudo.
+if [[ -n "$TARGET_USER" ]]; then
+    usermod -aG wheel "$TARGET_USER" 2>/dev/null || true
+    for grp in audio video storage input render; do
+        if getent group "$grp" >/dev/null 2>&1; then
+            usermod -aG "$grp" "$TARGET_USER" 2>/dev/null || true
+        fi
+    done
+fi
+mkdir -p /etc/sudoers.d
+cat > /etc/sudoers.d/10-wheel <<'EOF'
+%wheel ALL=(ALL:ALL) ALL
+EOF
+chmod 0440 /etc/sudoers.d/10-wheel
+visudo -cf /etc/sudoers.d/10-wheel >/dev/null 2>&1 || \
+    die "invalid sudoers drop-in /etc/sudoers.d/10-wheel"
+
+if [[ -d /etc/lightdm/lightdm.conf.d ]]; then
+    old_session="$(sed -n 's/^[[:space:]]*autologin-session=//p' \
+        /etc/lightdm/lightdm.conf.d/50-autologin.conf 2>/dev/null | head -1 || true)"
+    rm -f /etc/lightdm/lightdm.conf.d/50-autologin.conf
+    if [[ -n "$TARGET_USER" ]]; then
+        {
+            printf '[Seat:*]\n'
+            printf 'autologin-user=%s\n' "$TARGET_USER"
+            printf 'autologin-user-timeout=0\n'
+            if [[ -n "$old_session" ]]; then
+                printf 'autologin-session=%s\n' "$old_session"
+            fi
+        } > /etc/lightdm/lightdm.conf.d/50-autologin.conf
+    fi
+fi
+
+# 6. NetworkManager is the Live network backend; keep it enabled.
+systemctl enable NetworkManager.service 2>/dev/null || true
+
+# 7. fstab sanity (Calamares fstab module writes it by UUID).
+[[ -s /etc/fstab ]] || die "/etc/fstab is empty (check the fstab module)"
+
+# 8. Remove the installer itself from the installed system. Only drop the two
+#    installer packages (no autoremove: keep shared libraries and filesystem
+#    tools such as dosfstools/e2fsprogs). dnf works offline against rpmdb.
+log "removing installer from installed system"
+# Offline-only: --disablerepo='*' avoids refreshing remote repo metadata inside
+# the chroot. Without it, dnf may hang for minutes on unreachable mirrors and
+# leave Calamares stuck at ~83% ("running shell process").
+if ! timeout 180 dnf -y --disablerepo='*' remove calamares kpmcore; then
+    warn "offline dnf remove calamares kpmcore failed or timed out; clean up files manually below"
+fi
+rm -rf /etc/calamares
+rm -f /usr/local/bin/calamares-before /usr/local/bin/calamares-final \
+      /usr/local/bin/fedora-mini-install
+rm -f /usr/share/applications/calamares.desktop \
+      /usr/share/applications/fedora-mini-install.desktop
+
+log "done: system is ready to boot from disk"
+exit 0

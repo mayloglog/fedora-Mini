@@ -1,0 +1,41 @@
+# Calamares branding component for fedora-mini.
+# Text-only branding: no QML slideshow files required, but productIcon and
+# productLogo MUST point to a non-empty image (icon.svg) to avoid Qt asserts.
+---
+componentName: "fedora-mini"
+
+welcomeStyleCalamares: false
+welcomeExpandingLogo: true
+
+windowExpanding: normal
+windowSize: 800px,520px
+windowPlacement: center
+
+sidebar: widget
+navigation: widget
+
+strings:
+  productName: "fedora-mini"
+  shortProductName: "fedora-mini"
+  version: "1.0"
+  shortVersion: "1.0"
+  versionedName: "fedora-mini 1.0"
+  shortVersionedName: "fedora-mini 1.0"
+  bootloaderEntryName: "fedora-mini"
+  productUrl: ""
+  supportUrl: ""
+  knownIssuesUrl: ""
+  releaseNotesUrl: ""
+  donateUrl: ""
+
+images:
+  productIcon: "icon.svg"
+  productLogo: "icon.svg"
+
+# Empty slideshow list satisfies the required key with a blank progress page.
+slideshow: []
+
+style:
+  SidebarBackground: "#232629"
+  SidebarText: "#ffffff"
+  SidebarBackgroundCurrent: "#294172"

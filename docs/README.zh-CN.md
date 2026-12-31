@@ -88,6 +88,7 @@ Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提
 - docs/cinnamon-customization.md — 完整肉桂桌面的安装流程与注意事项。
 - docs/PITFALLS.zh-CN.md — 中文交接手册：构建 / rootfs / 启动 / 桌面 / CI 踩坑与多机协作流程。
 - docs/iso-cleanup.zh-CN.md — 打包 ISO 前的清理清单（日常清理与深度清理，避免带入构建残留与宿主缓存）。
+- calamares/ — 可选的 Calamares GUI 安装器（解包 ISO:/LiveOS/squashfs.img），打包与使用见 docs/calamares-installer.zh-CN.md。
 - .github/workflows/build-iso.yml — GitHub Actions 自动构建。
 - .github/workflows/test-xfce.yml — 执行 XFCE 测试并把测试 ISO 作为构建产物输出。
 - .github/workflows/test-cinnamon.yml — 执行肉桂测试并把测试 ISO 作为构建产物输出。

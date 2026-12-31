@@ -40,8 +40,10 @@ TARGET_FEDORA_VERSION ?= $(shell bash -c 'source ./args.sh; printf "%s\n" "$$TAR
 
 fix-perms:
 	@echo "[MAKE] Restoring executable permissions and Unix line endings..."
-	@sed -i 's/\r$$//' ./*.sh mods/*.sh mods/*/install.sh 2>/dev/null || true
-	@chmod +x ./*.sh mods/*.sh mods/*/install.sh 2>/dev/null || true
+	@sed -i 's/\r$$//' ./*.sh mods/*.sh mods/*/install.sh \
+		calamares/install.sh calamares/scripts/calamares-before calamares/scripts/calamares-final 2>/dev/null || true
+	@chmod +x ./*.sh mods/*.sh mods/*/install.sh \
+		calamares/install.sh calamares/scripts/calamares-before calamares/scripts/calamares-final 2>/dev/null || true
 
 help:
 	@echo "Usage:"

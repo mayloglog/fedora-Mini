@@ -1,0 +1,128 @@
+#!/bin/bash
+# Calamares shellprocess @before -- runs in the LIVE system (dontChroot: true),
+# after partition+mount, before machineid/fstab/users.
+#
+# Fedora Live ISOs always store the outer image at /LiveOS/squashfs.img (NOT
+# arch-mini's /arch/x86_64/airootfs.sfs), but its INNER layout has two valid
+# forms, both supported by dracut's dmsquash-live:
+#   A) Nested   (livemedia-creator --fs-image):
+#        ISO:/LiveOS/squashfs.img -> LiveOS/rootfs.img (ext4, label live-rootfs)
+#   B) Flat     (Cubic / re-packed ISO):
+#        ISO:/LiveOS/squashfs.img IS the rootfs (etc/, usr/, ... at its root)
+# Calamares' unpackfs module cannot handle layer A's nesting directly, so this
+# script locates the ISO, exposes the rootfs (1 or 2 layers) and rsyncs it into
+# the target mount point passed by Calamares as ${ROOT}.
+#
+# CRITICAL: NEVER stop lightdm.service (or any display manager). Calamares is
+# launched from inside the liveuser X session via pkexec; stopping the DM kills
+# X and systemd SIGKILLs the whole app-calamares.slice (Calamares included),
+# leaving a black screen and an empty target partition. See PITFALLS.
+#
+# Usage: calamares-before <target-root-mount-point>
+set -u
+log() { printf '[fedora-mini before] %s\n' "$*"; }
+die() { printf '[fedora-mini before] ERROR: %s\n' "$*" >&2; exit 1; }
+
+TARGET_ROOT="${1:-}"
+[[ -n "$TARGET_ROOT" && -d "$TARGET_ROOT" && "$TARGET_ROOT" != "/" ]] || \
+    die "missing target root mount point (expected \${ROOT} from Calamares)"
+# The freshly formatted target partition is EMPTY at this point (Calamares
+# writes /etc/fstab only later), so do NOT require etc/ to exist here.
+if command -v mountpoint >/dev/null 2>&1; then
+    mountpoint -q "$TARGET_ROOT" || \
+        die "$TARGET_ROOT is not a mount point (Calamares must mount the target partition first)"
+fi
+
+log "preparing live environment for install (target: $TARGET_ROOT)"
+
+# create-live-user.service is a one-shot that already ran at boot; stopping it
+# is harmless and prevents it from recreating liveuser during the install.
+systemctl stop create-live-user.service 2>/dev/null || true
+
+# --- 1. locate the booted Live ISO ------------------------------------------
+# dmsquash-live mounts the ISO at /run/initramfs/live; udisks2 may also mount
+# it under /run/media/liveuser/<LABEL> or /run/media/<user>/<LABEL>.
+ISO_MNT=""
+for base in /run/initramfs/live /run/media/liveuser/* /run/media/*/* /media/* /mnt/*; do
+    [[ -f "$base/LiveOS/squashfs.img" ]] || continue
+    ISO_MNT="$base"
+    break
+done
+[[ -n "$ISO_MNT" ]] || \
+    die "cannot find /LiveOS/squashfs.img on the booted ISO (looked in /run/initramfs/live and removable mounts)"
+
+# Fixed Fedora Live path: <ISO-mount>/LiveOS/squashfs.img
+SQUASHFS="$ISO_MNT/LiveOS/squashfs.img"
+log "ISO mount: $ISO_MNT"
+
+# --- 2. expose the rootfs (nested ext4 image OR flat squashfs) --------------
+WORK="/run/fedora-mini-calamares"
+SQUASH_MNT="$WORK/squashfs"
+ROOTFS_MNT="$WORK/rootfs"
+mkdir -p "$SQUASH_MNT" "$ROOTFS_MNT"
+
+mounted_squash=0
+if mount -t squashfs -o loop,ro "$SQUASHFS" "$SQUASH_MNT" 2>/dev/null; then
+    mounted_squash=1
+else
+    log "loop-mount of squashfs failed; falling back to unsquashfs"
+    command -v unsquashfs >/dev/null || die "unsquashfs missing (install squashfs-tools)"
+    rm -rf "$SQUASH_MNT"
+    unsquashfs -f -q -d "$SQUASH_MNT" "$SQUASHFS" || die "unsquashfs failed on $SQUASHFS"
+fi
+
+ROOTFS_IMG=""
+for cand in "$SQUASH_MNT/LiveOS/rootfs.img" "$SQUASH_MNT/LiveOS/live-rootfs.img" \
+            "$SQUASH_MNT/LiveOS/ext3fs.img"; do
+    [[ -f "$cand" ]] && { ROOTFS_IMG="$cand"; break; }
+done
+if [[ -z "$ROOTFS_IMG" ]]; then
+    ROOTFS_IMG="$(find "$SQUASH_MNT" -maxdepth 3 -type f \
+        \( -name 'rootfs.img' -o -name 'live-rootfs.img' -o -name 'ext3fs.img' \) \
+        -print -quit 2>/dev/null || true)"
+fi
+
+MOUNTED_ROOTFS=0
+if [[ -n "$ROOTFS_IMG" ]]; then
+    # Nested layout: loop-mounting the ext4 image preserves hardlinks, xattrs
+    # and SELinux labels faithfully; rsync from an extracted directory cannot.
+    log "inner rootfs image: $ROOTFS_IMG"
+    mount -o loop,ro "$ROOTFS_IMG" "$ROOTFS_MNT" || \
+        die "cannot loop-mount $ROOTFS_IMG (ext4 loop support required)"
+    ROOTFS_SRC="$ROOTFS_MNT"
+    MOUNTED_ROOTFS=1
+elif [[ -f "$SQUASH_MNT/etc/os-release" ]]; then
+    # Flat layout: Cubic / re-packed ISOs squash the rootfs directory directly
+    # into /LiveOS/squashfs.img with no inner rootfs.img.
+    log "flat squashfs detected: rootfs is directly inside $SQUASHFS"
+    ROOTFS_SRC="$SQUASH_MNT"
+else
+    log "top-level entries inside $SQUASH_MNT:"
+    ls -la "$SQUASH_MNT" 2>/dev/null | head -30 || true
+    die "no inner rootfs.img found inside $SQUASHFS and no /etc/os-release at its root"
+fi
+[[ -f "$ROOTFS_SRC/etc/os-release" ]] || \
+    die "$ROOTFS_SRC does not contain a rootfs (no /etc/os-release)"
+
+# --- 3. copy the rootfs into the target -------------------------------------
+# --one-file-system avoids crossing mounts inside the source; excluding
+# /boot/efi protects a pre-existing EFI System Partition in dual-boot setups.
+# --numeric-ids avoids UID/GID remapping between Live and target.
+command -v rsync >/dev/null || die "rsync missing (install rsync)"
+log "syncing rootfs from $ROOTFS_SRC into $TARGET_ROOT ..."
+rsync -aHAX --numeric-ids --one-file-system \
+    --exclude='/lost+found' --exclude='/boot/efi' \
+    "$ROOTFS_SRC/" "$TARGET_ROOT/" || \
+    die "rsync of rootfs into $TARGET_ROOT failed"
+
+# --- 4. release our temporary mounts (never touch ISO or ${ROOT}) ----------
+if (( MOUNTED_ROOTFS )); then
+    umount "$ROOTFS_MNT" 2>/dev/null || true
+fi
+if (( mounted_squash )); then
+    umount "$SQUASH_MNT" 2>/dev/null || true
+else
+    rm -rf "$SQUASH_MNT"
+fi
+log "done: target populated, Live session left intact"
+exit 0
