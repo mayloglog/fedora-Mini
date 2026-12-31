@@ -158,21 +158,29 @@ sudo cp -L /etc/resolv.conf new_building_os/etc/resolv.conf
 本项目用 `livemedia-creator --fs-image` 打包，默认**不包含** Anaconda，生成的 ISO 只能进 Live 桌面，不能直接把系统装到硬盘。若希望 ISO 兼具安装器功能，在 chroot 里按需执行下面其中一组：
 
 ```bash
-# TUI 路线（轻，适合极简底座）：安装器文本界面 + 文本首启向导
-dnf -y install anaconda anaconda-tui initial-setup
+# TUI 路线（轻，适合极简底座）：安装器文本界面 + Live 安装入口 + 文本首启向导
+dnf -y install anaconda anaconda-live anaconda-tui initial-setup
 
 # GUI 路线（接近官方安装体验，但会拉进 gtk3、anaconda-gui 与多个 wayland 后端包，体积明显增大）
-# dnf -y install anaconda anaconda-gui initial-setup initial-setup-gui
+# dnf -y install anaconda anaconda-live anaconda-gui initial-setup initial-setup-gui
 ```
 
+> **必须带 `anaconda-live`**：Fedora 45 上 `/usr/bin/liveinst`、`/usr/share/applications/liveinst.desktop`（`Install to Hard Drive`）与 `/etc/xdg/autostart/liveinst-setup.desktop` 都由 `anaconda-live` 提供（如 `anaconda-live-45.30-1.fc45.noarch`）。只装 `anaconda` 的话安装器主程序在，但 Live 启动入口不存在。
 > `initial-setup-gui` 会连带安装 `initial-setup-gui-wayland-*`（generic/cosmic/plasma/sway/miriway/miracle）等后端，装前先用 `dnf info` 确认可接受的体积增量。
 
-装完先核对安装器入口是否真的存在（Fedora 45 官方源里提供 `/usr/bin/liveinst` 的包名可能变化，不要假定某个包名一定存在）：
+装完核对安装器入口是否真的存在：
 
 ```bash
+rpm -qa 'anaconda*' 'initial-setup*'
 command -v liveinst || dnf provides '*/bin/liveinst'
-rpm -ql anaconda 2>/dev/null | grep -E 'bin/(anaconda|liveinst)$'
+rpm -ql anaconda-live 2>/dev/null | grep -E 'bin/liveinst|\.desktop$'
+cat /usr/share/applications/liveinst.desktop 2>/dev/null | grep -E '^(Name|Exec|NoDisplay)='
 ```
+
+**为什么程序菜单里找不到 Anaconda、怎么启动安装器**：Anaconda 默认不作为普通桌面应用出现在应用菜单里；上游 `liveinst.desktop` 常带 `NoDisplay=true`，官方 Live ISO 是靠引导菜单的「Install Fedora / Install to Hard Drive」入口或桌面欢迎程序启动的。因此有两种正常启动方式：
+
+- **推荐**：在 GRUB 菜单加一个安装入口直接进 Anaconda（写法见 `docs/cinnamon-customization.md`「第 4 步：在引导菜单加 OEM 入口」）。
+- **进 Live 桌面后命令行拉起**：`sudo liveinst`（其内部走 polkit 提权）；若希望菜单里显示图标，先按上面的 `cat` 确认本机 `.desktop` 是否含 `NoDisplay=true`，去掉后重新打包。
 
 要点：
 
@@ -185,17 +193,33 @@ rpm -ql anaconda 2>/dev/null | grep -E 'bin/(anaconda|liveinst)$'
 
 **不会。** 从 Live ISO 安装到硬盘时，Anaconda（live payload）是把 live rootfs 的内容直接 rsync 到目标系统，因此 rootfs 里装的 `anaconda*`、`anaconda-live`、`initial-setup*` 以及 live 专属服务都会一并留在装好的系统里。Fedora 官方关于「安装后自动移除 Anaconda」的请求（[Bug 1636796](https://bugzilla.redhat.com/show_bug.cgi?id=1636796)、[Bug 2218466](https://bugzilla.redhat.com/show_bug.cgi?id=2218466)）长期未实现、均以 EOL 关闭，Fedora 45 也没有查到自动清理机制。只有 DVD / netinstall 那种按仓库装包的路线才不会把 Anaconda 带进目标系统。
 
-在**装好的目标系统**里按需手动卸载：
+在**装好的目标系统**里按需手动卸载（重启进新系统后再执行，不要在安装器运行中的 `%post` 里卸正在使用的组件）：
 
 ```bash
-sudo dnf remove --dry-run 'anaconda*' 'initial-setup*'   # 先预览会连带删掉哪些依赖
-sudo dnf -y remove 'anaconda*' 'initial-setup*'
+# 1) 先预览会连带删掉哪些包（'anaconda*' 已覆盖 anaconda-live，显式列出以免漏掉 Live 入口）
+sudo dnf remove --dry-run 'anaconda*' 'anaconda-live' 'initial-setup*'
+
+# 2) 正式卸载（若依赖 Initial Setup 做首启建用户，先只删 anaconda*，见下方说明）
+sudo dnf -y remove 'anaconda*' 'anaconda-live' 'initial-setup*'
+sudo dnf -y autoremove        # 清理剩余孤立依赖
+
+# 3) 核对 liveinst 入口、桌面项与自启项是否已一并移除
+command -v liveinst || echo "liveinst 已移除"
+ls -1 /usr/share/applications/liveinst.desktop \
+      /etc/xdg/autostart/liveinst-setup.desktop 2>/dev/null || echo "liveinst 桌面/自启项已移除"
+rpm -qa 'anaconda*' 'initial-setup*'
+```
+
+若此前手工覆盖过 `.desktop` 或自启文件、包卸载后仍有残留，再手动删：
+
+```bash
+sudo rm -f /usr/share/applications/liveinst.desktop /etc/xdg/autostart/liveinst-setup.desktop
 ```
 
 两点注意：
 
-- `anaconda*` 会连带卸掉 `blivet*`、`libreport-anaconda`、`NetworkManager-team` 等依赖，属正常；务必先看 `dnf remove --dry-run` 的输出。
-- 若要靠 **Initial Setup** 做首次建用户，先只删 `anaconda*`，等首启向导跑完再卸 `initial-setup*`；若首启用的是自写向导，两者可一起卸。此外 `create-live-user.service` 与 `/etc/lightdm/lightdm.conf.d/50-autologin.conf` 也会从 live rootfs 带进目标系统，需在 OEM kickstart 的 `%post` 里禁用（见 `docs/cinnamon-customization.md` 第 5 步）。
+- `anaconda*` 会连带卸掉 `anaconda-live`、`blivet*`、`libreport-anaconda`、`NetworkManager-team` 等依赖，从而一并清掉 `/usr/bin/liveinst`、`liveinst.desktop`（`Install to Hard Drive`）与 `liveinst-setup.desktop` 自动启动；务必先看 `dnf remove --dry-run` 的输出。
+- 若要靠 **Initial Setup** 做首次建用户，第一轮只删 `anaconda*`（含 `anaconda-live`），等首启向导跑完再卸 `initial-setup*`；若首启用的是自写向导，可一次全卸。此外 `create-live-user.service` 与 `/etc/lightdm/lightdm.conf.d/50-autologin.conf` 也会从 live rootfs 带进目标系统，需在 OEM kickstart 的 `%post` 里禁用（见 `docs/cinnamon-customization.md` 第 5 步）。
 
 ## 10. 排查建议
 

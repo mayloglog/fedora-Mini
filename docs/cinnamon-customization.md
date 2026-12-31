@@ -320,6 +320,7 @@ reboot
 | 事实 | 来源 |
 |---|---|
 | `anaconda` 45.30 在官方源，是安装器主包（硬依赖仅 `anaconda-tui`） | Fedora 官方包库 |
+| `anaconda-live` 45.30 提供 Live 安装入口 `/usr/bin/liveinst` 与 `liveinst.desktop`（`Install to Hard Drive`） | Fedora 官方包库 |
 | `initial-setup` 0.3.106 仍活跃维护（2026-10 还在修 serial console），提供 `initial-setup.service` | 同上 |
 | `initial-setup-gui` 提供图形向导，但拉进 `anaconda-gui` + `gtk3` + 一批 `initial-setup-gui-wayland-*` 后端包 | 同上 |
 | `firstboot --enable`（可加 `--reconfig`）是官方 kickstart 命令；启用时**必须已安装 `initial-setup`** | Fedora / RHEL kickstart 文档 |
@@ -345,13 +346,14 @@ reboot
 
 ```bash
 set -e
-# TUI 路线（轻）：安装器文本界面 + 文本首启向导
-dnf -y install anaconda anaconda-tui initial-setup
+# TUI 路线（轻）：安装器文本界面 + Live 安装入口 + 文本首启向导
+dnf -y install anaconda anaconda-live anaconda-tui initial-setup
 
 # 若要 GUI：改用下面这组（会拉进 gtk3、anaconda-gui 和多个 wayland 后端包）
-# dnf -y install anaconda anaconda-gui initial-setup initial-setup-gui
+# dnf -y install anaconda anaconda-live anaconda-gui initial-setup initial-setup-gui
 ```
 
+> **必须带 `anaconda-live`**：Fedora 45 上 `/usr/bin/liveinst`、`/usr/share/applications/liveinst.desktop`（`Install to Hard Drive`）与 `/etc/xdg/autostart/liveinst-setup.desktop` 都由 `anaconda-live` 提供；只装 `anaconda` 会缺少 Live 安装入口，进 Live 桌面后既没菜单项也无法执行 `liveinst`。
 > `initial-setup-gui` 会连带安装 `initial-setup-gui-wayland-*`（generic/cosmic/plasma/sway/miriway/miracle）等后端；装之前先 `dnf info` 看体积，确认你接受 ISO 膨胀。
 
 **第 2 步：查清 ISO 里的安装源布局（本机无法替你验证，必须实测）**
@@ -366,16 +368,21 @@ ls -la /mnt/fm-iso
 sudo umount /mnt/fm-iso
 ```
 
-在虚拟机里从 ISO 启动进 Live 会话，先确认安装器入口是否存在，再手动跑一次：
+在虚拟机里从 ISO 启动进 Live 会话，先确认安装器入口是否存在：
 
 ```bash
-# 各版本提供 /usr/bin/liveinst 的包不同（Fedora 45 官方源搜索不到 anaconda-liveinst），
-# 先反查它到底装没装、在哪个包里；没有就说明这个 ISO 还不能直接当安装介质。
+rpm -qa 'anaconda*' 'initial-setup*'
 command -v liveinst || dnf provides '*/bin/liveinst'
-rpm -ql anaconda 2>/dev/null | grep -E 'bin/(anaconda|liveinst)$'
+rpm -ql anaconda-live 2>/dev/null | grep -E 'bin/liveinst|\.desktop$'
+cat /usr/share/applications/liveinst.desktop 2>/dev/null | grep -E '^(Name|Exec|NoDisplay)='
 ```
 
-若入口存在，从启动菜单进安装（或手动 `liveinst --repo=hd:LABEL=FEDORA_LIVE:/`，具体参数看上一步 `find` 出来的实际路径），确认安装器能识别安装源后再往下做双启动项。
+Fedora 45 上 `/usr/bin/liveinst` 由 `anaconda-live` 提供（不是旧版那个独立的 `anaconda-liveinst` 包）。Anaconda **不会像普通应用那样出现在程序菜单里**：上游 `liveinst.desktop` 常带 `NoDisplay=true`，官方 Live ISO 是靠引导菜单的「Install Fedora / Install to Hard Drive」入口或桌面欢迎程序启动的。所以启动安装器用下面两种方式之一：
+
+- 命令行 `sudo liveinst`（或 `liveinst --repo=hd:LABEL=FEDORA_LIVE:/`，具体参数按上一步 `find` 出来的实际路径调整）；
+- 按第 4 步在 GRUB 里加安装入口，开机直接进安装器（推荐）。
+
+若确实想在程序菜单里看到图标，按上面 `cat` 的结果确认本机 `liveinst.desktop` 是否带 `NoDisplay=true`，去掉后重新打包。确认安装器能识别安装源后再往下做双启动项。
 
 > 如果 `liveinst` 不存在或报找不到安装源，说明 `--fs-image` 布局不能直接当安装介质，这一步跑不通就走路线 C，别在引导菜单上浪费时间。
 
@@ -448,18 +455,34 @@ make iso
 
 从本项目的 Live ISO 安装到硬盘时，Anaconda 的 live payload 是把 live rootfs 内容 rsync 到目标系统，因此 **Anaconda、Initial Setup 以及 live 专属服务都会被原样保留在装好的系统里，不会自动卸载**。Fedora 官方「安装后自动移除 Anaconda」的请求（[Bug 1636796](https://bugzilla.redhat.com/show_bug.cgi?id=1636796)、[Bug 2218466](https://bugzilla.redhat.com/show_bug.cgi?id=2218466)）多年未实现、均以 EOL 关闭，Fedora 45 也无自动清理机制；只有 DVD / netinstall 按仓库装包的路线才不会带入安装器。
 
-在**装好的目标系统**里按需手动卸载：
+在**装好的目标系统**里按需手动卸载（重启进新系统后再执行，不要在安装器运行中的 `%post` 里卸正在使用的组件）：
 
 ```bash
-sudo dnf remove --dry-run 'anaconda*' 'initial-setup*'   # 先预览连带依赖
-sudo dnf -y remove 'anaconda*' 'initial-setup*'
+# 1) 先预览连带依赖（'anaconda*' 已覆盖 anaconda-live，显式列出以免漏掉 Live 入口）
+sudo dnf remove --dry-run 'anaconda*' 'anaconda-live' 'initial-setup*'
+
+# 2) 正式卸载（路线 A 第一轮先只删 anaconda*，见下方取舍）
+sudo dnf -y remove 'anaconda*' 'anaconda-live' 'initial-setup*'
+sudo dnf -y autoremove        # 清理剩余孤立依赖
+
+# 3) 核对 liveinst 入口、桌面项与自启项是否已一并移除
+command -v liveinst || echo "liveinst 已移除"
+ls -1 /usr/share/applications/liveinst.desktop \
+      /etc/xdg/autostart/liveinst-setup.desktop 2>/dev/null || echo "liveinst 桌面/自启项已移除"
+rpm -qa 'anaconda*' 'initial-setup*'
+```
+
+若此前手工覆盖过 `.desktop` 或自启文件、包卸载后仍有残留，再手动删：
+
+```bash
+sudo rm -f /usr/share/applications/liveinst.desktop /etc/xdg/autostart/liveinst-setup.desktop
 ```
 
 与 OEM 路线的取舍：
 
-- 路线 A 依赖 **Initial Setup** 完成首启建用户，所以**首启向导跑完之前不要删 `initial-setup` / `initial-setup-gui`**；可先只删 `anaconda*`，等用户建好、向导不再弹之后再卸 `initial-setup*`。
-- 路线 C 用 `oem-firstboot` 自建向导，则 Anaconda 与 `initial-setup*` 都可以在安装完成后一起卸掉，并顺手清理 `create-live-user.service` 与 `50-autologin.conf`（第 5 步已在 `%post` 中禁用）。
-- `dnf remove` 会连带删除 `blivet*`、`libreport-anaconda`、`NetworkManager-team` 等依赖，先跑 `--dry-run` 看清范围再确认。
+- 路线 A 依赖 **Initial Setup** 完成首启建用户，所以**首启向导跑完之前不要删 `initial-setup` / `initial-setup-gui`**；第一轮先删 `anaconda*`（含 `anaconda-live`），这样 `liveinst`、桌面项与自启项都已清掉，等用户建好、向导不再弹之后再卸 `initial-setup*`。
+- 路线 C 用 `oem-firstboot` 自建向导，则 Anaconda 与 `initial-setup*` 都可以在安装完成后一次全卸，并顺手清理 `create-live-user.service` 与 `50-autologin.conf`（第 5 步已在 `%post` 中禁用）。
+- `dnf remove` 会连带删除 `anaconda-live`、`blivet*`、`libreport-anaconda`、`NetworkManager-team` 等依赖，从而一并去掉 `/usr/bin/liveinst`、`liveinst.desktop`（`Install to Hard Drive`）与 `liveinst-setup.desktop` 自动启动；先跑 `--dry-run` 看清范围再确认。
 
 ### 三个必须实测的点（本机无法替你验证）
 
