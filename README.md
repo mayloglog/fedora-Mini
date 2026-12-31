@@ -88,6 +88,7 @@ Most settings can also be provided as environment variables, which is how CI bui
 - docs/xfce-customization.md — pitfalls and notes for installing XFCE on the minimal rootfs.
 - docs/cinnamon-customization.md — full Cinnamon desktop install flow and notes.
 - docs/PITFALLS.zh-CN.md — Chinese handover guide: build/rootfs/boot/desktop/CI pitfalls and multi-machine workflow.
+- docs/iso-cleanup.zh-CN.md — Chinese pre-packaging cleanup checklist for a smaller, cleaner Live ISO.
 - .github/workflows/build-iso.yml — automated ISO build on GitHub Actions.
 - .github/workflows/test-xfce.yml — runs the XFCE test and uploads the test ISO as an artifact.
 - .github/workflows/test-cinnamon.yml — runs the Cinnamon test and uploads the test ISO as an artifact.
