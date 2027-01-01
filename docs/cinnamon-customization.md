@@ -23,6 +23,10 @@ dnf -y install @cinnamon-desktop-environment
 # 显示管理器与 greeter（环境组通常会拉入，显式列出更稳妥）
 dnf -y install lightdm slick-greeter slick-greeter-cinnamon xorg-x11-server-Xorg
 
+# 让 LightDM 的 PAM 会话注册进 systemd-logind；缺它时 Cinnamon 的 polkit 认证代理注册失败，
+# Nemo 右键「以 root 打开」（pkexec）会静默失败/报错，详见下方「修补：Nemo 以 root 打开失败」
+dnf -y install systemd-pam
+
 # 2. 启用 systemd 单元（--installroot 不应用 presets）
 systemctl enable dbus.socket dbus-daemon.service polkit.service
 systemctl enable --force lightdm.service
@@ -46,9 +50,21 @@ cinnamon --version
 test -f /usr/share/xsessions/cinnamon.desktop
 command -v dbus-launch
 test -s /etc/pam.d/system-auth
+test -f /usr/lib64/security/pam_systemd.so   #缺它 polkit 认证代理无法注册，Nemo「以 root 打开」失效
 ```
 
 退出 chroot 后在宿主机执行 `make iso`，生成的 ISO 即可直接进中文肉桂桌面。
+
+> **修补：Nemo 右键「以 root 打开」无效（缺 `systemd-pam`）**。Cinnamon 内置的 polkit 认证代理（`/usr/share/cinnamon/js/ui/polkitAuthenticationAgent.js` 调用 Cinnamon 的 `PolkitAuthenticationAgent.register()`）要求会话已注册到 `systemd-logind`；`authselect` 的 `system-auth` 与 LightDM PAM 栈只通过 `-session optional pam_systemd.so` 引用该模块，而 `systemd-pam` 不会被环境组/弱依赖自动拉入。缺失时 `pam_systemd.so` 不存在，`loginctl list-sessions` 为空，会话日志出现：
+> `cinnamon-session-binary: Could not get session id for session. Check that logind is properly installed and pam_systemd is getting used at login.`、`Failed to register Polkit Agent`；
+> Nemo 右键「以 root 打开」通过 `pkexec nemo` 提权，此时没有认证代理，无法弹出密码框（报 `Error executing command as another user: No authentication agent found` 或无反应）。补装并重登即可：
+>
+> ```bash
+> dnf -y install systemd-pam
+> ls -l /usr/lib64/security/pam_systemd.so   #应存在
+> ```
+>
+> 已运行的系统执行 `systemctl restart lightdm`（注销重登）后生效：`loginctl list-sessions` 应出现 `seat0`/`x11` 会话，`~/.xsession-errors` 出现 `Cinnamon registered as the Polkit agent for the active session (N)`，之后 Nemo 右键「以 root 打开」会正常弹出认证对话框。
 
 ## 最小化安装（从头测试）
 
@@ -61,7 +77,7 @@ set -e
 dnf -y install cinnamon cinnamon-session cinnamon-settings-daemon \
                cinnamon-themes cinnamon-desktop cinnamon-menus muffin cjs \
                lightdm slick-greeter-cinnamon xorg-x11-server-Xorg \
-               langpacks-zh_CN
+               systemd-pam langpacks-zh_CN
 
 # 2. 启用显示管理器并设默认 locale
 systemctl enable lightdm.service
@@ -71,6 +87,7 @@ printf 'LANG=zh_CN.UTF-8\n' > /etc/locale.conf
 command -v cinnamon cinnamon-session muffin cjs lightdm Xorg
 rpm -q cinnamon cinnamon-session cinnamon-themes cinnamon-desktop muffin cjs
 test -f /usr/share/xsessions/cinnamon.desktop
+test -f /usr/lib64/security/pam_systemd.so   #缺它 logind 无会话、polkit 代理注册失败、Nemo「以 root 打开」失效
 ```
 
 标题栏（窗口装饰）由窗口管理器 `muffin` 绘制，会话由 `cinnamon-session` 拉起，主题来自 `cinnamon-themes`，JS 运行时是 `cjs`。这些虽然都是 `cinnamon` 的强依赖，但最小集合里不能指望被自动拉齐——显式列出来才稳妥。如果要自动登录桌面，把上一节的 `50-autologin.conf` 配置补上即可。退出 chroot 后仍需 `make iso` 重新生成镜像。

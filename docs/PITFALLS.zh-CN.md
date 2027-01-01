@@ -27,6 +27,7 @@
 | 选了 Live SSH 却没装 openssh-server / 装盘后连不上 | SSH 开关重放 | [F5](#f5-选了-live-ssh-却没装上-openssh-server) |
 | 桌面弹 `Unable to contact settings server` | XFCE D-Bus | [G. 桌面定制](#g-桌面定制) |
 | 肉桂窗口没标题栏 / `Cri-3.0.typelib` | 肉桂 | [G2](#g2-肉桂-cinnamon) |
+| 肉桂 Nemo 右键「以 root 打开」没反应 / 不弹密码框 | 肉桂 polkit | [G2](#g2-肉桂-cinnamon) |
 | RPM 重复下载、`make clean` 丢缓存 | 缓存 | [H. RPM 缓存与清理](#h-rpm-缓存与清理) |
 | CI 上能过本机不能过 / 反过来 | CI | [I. GitHub Actions](#i-github-actions) |
 | 发布 ISO 到 Releases / asset 超 2 GiB / 同 tag 重跑 | 发版 CI | [I2. 发版工作流 release-iso.yml](#i2-发版工作流-release-isoyml) |
@@ -297,7 +298,7 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 - 有两条已验证路径：**完整环境组** `@cinnamon-desktop-environment`（保留弱依赖）和**最小集合**。见 `docs/cinnamon-customization.md`。
 - 只装 `cinnamon` 会进桌面但**窗口没有标题栏**：必须显式列出 `muffin`（窗口装饰）、`cinnamon-session`、`cinnamon-themes`、`cjs` 等。
 - `Cri-3.0.typelib` 缺失通常是依赖残缺的连锁报错，补齐核心包并 `dnf -y update` 后一般消失；不要去单独找这个 typelib。
-- `cinnamon` 包自带 PolicyKit 认证代理，**不需要** `xfce-polkit`，但 `polkit.service` 仍要 enable。
+- `cinnamon` 包自带 PolicyKit 认证代理（`/usr/share/cinnamon/js/ui/polkitAuthenticationAgent.js` → `PolkitAuthenticationAgent.register()`），**不需要** `xfce-polkit`，但 `polkit.service` 仍要 enable；且它依赖会话注册到 `systemd-logind`，所以 `systemd-pam`（`pam_systemd.so`）**必须显式安装**——缺失时日志报 `Could not get session id for session ... pam_systemd` 与 `Failed to register Polkit Agent`，`loginctl list-sessions` 为空，Nemo 右键「以 root 打开」（`pkexec nemo`）因没有认证代理而无法弹出密码框或直接失败。装 `systemd-pam` 后重启 lightdm/重登即恢复（`~/.xsession-errors` 出现 `Cinnamon registered as the Polkit agent for the active session (N)`）。2027-01-01 从 `Fedora ... cinnamon` Live ISO 实测确认，已补进本文档与 `test/test-cinnamon-build.sh`。
 - 显示管理器不会自动被拉进来：CI 里第一次就因为没装 `lightdm` 直接进文本控制台，后来显式 `dnf -y install lightdm`。
 - 当前 `test/test-cinnamon-build.sh` 的做法值得沿用：
   - 从参考 `cinnamon*.desktop` 的 Exec 命令反查 RPM（`dnf -q provides "*/$cmd"`）；
@@ -383,6 +384,7 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 | 登录后弹**空白** `XFCE PolicyKit Agent` 错误框 | 缺 `systemd-pam`（`pam_systemd.so`），登录会话未注册到 `systemd-logind`，agent 取不到 subject | 显式装 `systemd-pam` | [G1](#g1-xfce最小化组会漏掉关键组件) |
 | 肉桂 ISO 启动后直接进文本控制台 | `lightdm` 没被当作依赖拉进来 | 显式 `dnf -y install lightdm`，并用 `autologin-session=cinnamon` | [G2](#g2-肉桂-cinnamon) |
 | 肉桂进桌面但窗口没标题栏 / 报 `Cri-3.0.typelib` 缺失 | 只装 `cinnamon`，缺 `muffin`/`cinnamon-session`/`cjs` 等核心包 | 显式列最小集合或走完整环境组；必要时 `dnf -y update` | [G2](#g2-肉桂-cinnamon) |
+| 肉桂 Nemo 右键「以 root 打开」没反应 / `No authentication agent found` | 缺 `systemd-pam`（`pam_systemd.so`），logind 无会话，`Failed to register Polkit Agent` | 显式装 `systemd-pam` 后重启 lightdm/重登；`loginctl list-sessions` 应出现会话 | [G2](#g2-肉桂-cinnamon) |
 | `dnf provides` 返回不同仓库的 NEVRA 导致事务被拒 | updates 与 fedora 仓库版本不一致（如 `6.8.4` vs `6.7.9^unstable`） | 只传包名给 `dnf install`，不传 NEVRA | [G2](#g2-肉桂-cinnamon) |
 | lmc 报 `No kernels found, cannot rebuild_initrds` | `dnf --installroot` 不跑 `kernel-install` `%post`，没有 `/boot/vmlinuz-*` | 从 `/lib/modules/<kver>/vmlinuz` 复制出 lorax 要的文件名 | [D4](#d4-initrd-与-efi-自愈不要优化掉) |
 | lmc 找不到 `EFI/BOOT` / `gcdx64.efi` | 签名加载器在独立 `grub2-efi-*-cdboot` 子包，`--installroot` 不会自动拉入 | mod 01 显式装；`ensure_live_gcd_efi()` 从官方包恢复，禁止用 `grub2-mkimage` 重建 | [D4](#d4-initrd-与-efi-自愈不要优化掉) |

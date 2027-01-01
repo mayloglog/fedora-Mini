@@ -112,6 +112,14 @@ printf '%s\n' "$pkgs" > /var/tmp/cinnamon-resolved-packages.txt
 dnf -y install lightdm
 command -v lightdm >/dev/null
 
+# Provide pam_systemd.so so the LightDM session registers with systemd-logind.
+# Without it Cinnamon's built-in polkit agent fails to register ("Failed to
+# register Polkit Agent"), and Nemo's "Open as Root" (pkexec) has no
+# authentication agent to prompt with. systemd-pam is not pulled in as a
+# dependency, so install it explicitly.
+dnf -y install systemd-pam
+test -f /usr/lib64/security/pam_systemd.so
+
 # Core desktop commands must exist. Commands skipped above because their
 # provider is absent in this release are only warned about, not failed.
 command -v cinnamon >/dev/null
