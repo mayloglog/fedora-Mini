@@ -45,6 +45,8 @@ By default the ISO is **console-only**: live console accounts are `root` and `li
 
 To make the ISO reachable over SSH, choose **y** for Live SSH in `make cfg` / `make menuconfig` (or set `ENABLE_SSH=1`). `mods/04-ssh-mod` then installs `openssh-server`, enables `sshd.service` at boot, sets the `root` password to **`root`**, and allows root password login (`PermitRootLogin yes`). This default credential is for debugging only — change or lock it before installing to disk or exposing the VM to an untrusted network. With `ENABLE_SSH=0` (default), `openssh-server` is not installed, sshd is disabled, and `root` stays empty-password. Manual GitHub Actions builds expose the same `enable_ssh` toggle.
 
+Toggling that option is picked up by `make iso` alone: before packing, `apply_ssh_option_from_args()` in `build.sh` re-applies `mods/04-ssh-mod` from the current `args.sh` (installs `openssh-server`, enables sshd, sets root/root, opens firewalld when present), so a full `make` is not required. After a Calamares disk install the target keeps sshd (when SSH was enabled at build time), but `calamares-final` locks root and switches `PermitRootLogin` to `prohibit-password` — log in as the regular user created during installation.
+
 ## Caching and cleanup
 
 - All RPM packages downloaded during the build are kept in the dnf-cache directory and reused on every build, avoiding re-downloads when the network is unstable or a build fails, and making repeated build testing convenient.

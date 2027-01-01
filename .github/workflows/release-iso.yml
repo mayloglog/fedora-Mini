@@ -47,7 +47,7 @@ concurrency:
 env:
   FEDORA_VERSION: ${{ inputs.fedora_version || '45' }}
   SQUASHFS_COMPRESSION: ${{ inputs.compression || 'xz' }}
-  ENABLE_SSH: ${{ inputs.enable_ssh == 'true' && '1' || '0' }}
+  ENABLE_SSH: ${{ (inputs.enable_ssh == true || inputs.enable_ssh == 'true') && '1' || '0' }}
   TARGET_NAME: fedora-base
   TARGET_BUSINESS_NAME: Fedora Base
   TARGET_BUILD_VERSION: ci
@@ -113,6 +113,7 @@ jobs:
       - name: Inspect output and prepare checksums
         run: |
           set -euo pipefail
+          echo "ENABLE_SSH=$ENABLE_SSH (1 = live sshd with root/root, 0 = console-only)"
           ls -lh dist/
           # GitHub Releases reject any single asset of 2 GiB or larger.
           for iso in dist/*.iso; do

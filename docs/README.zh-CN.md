@@ -44,6 +44,8 @@ make iso           # 把定制后的 rootfs 重新打包为 dist/*.iso
 
 若希望 ISO 开机即可通过 SSH 连接，可在 `make cfg` / `make menuconfig` 中把「Live SSH access」选为 **y**（或设置 `ENABLE_SSH=1`）：`mods/04-ssh-mod` 会安装 openssh-server、开机启用 sshd.service、把 root 密码设为 **`root`** 并允许 root 密码登录（`PermitRootLogin yes`），可直接以 `root`/`root` 登录。该默认密码仅用于调试，装盘或接入不可信网络前务必修改或锁定。默认 `ENABLE_SSH=0` 时不安装 openssh-server、禁用 sshd、root 保持空密码。GitHub Actions 手动构建也提供同名的 `enable_ssh` 开关。
 
+切换该开关后**直接执行 `make iso` 即可生效**：打包前 `build.sh` 的 `apply_ssh_option_from_args()` 会按当前 `args.sh` 重新应用 `mods/04-ssh-mod`（装 openssh-server、启用 sshd、root/root、firewalld 放行），不需要重新 `make`。用 Calamares 安装到硬盘后，目标系统仍保留 sshd（若构建时开启），但 `calamares-final` 会锁定 root 并把 `PermitRootLogin` 改为 `prohibit-password`，请改用安装时创建的普通用户 + 密码登录。
+
 ## 缓存与清理
 
 - 所有构建时下载的 RPM 包都会保留在 dnf-cache 目录，每次构建都会重复读取，避免下载时网络波动或构建失败的重新下载，也方便重复构建测试。

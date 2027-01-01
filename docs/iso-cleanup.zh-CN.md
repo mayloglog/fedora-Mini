@@ -105,7 +105,7 @@ find /usr/lib/firmware -type f -size +10M -printf '%s %p\n' | sort -rn | head -2
 
 如果你是用 Cubic-fedora 打开生成的 ISO 再定制（而不是 `make chroot`），Cubic 的 chroot 里 `/` 就是定制根目录，下面命令可直接逐条手动执行，**不需要也不应该加宿主侧前缀**。Cubic 自己管理 `/dev /proc /sys /run` 挂载，不要卸载或删除这些挂载点；会话期间也不要动宿主上的 Cubic 工作目录（`source-disk/`、`custom-disk/`、`partition-*.img` 与 `.#custom-root.lck`）。
 
-以下体积来自一次 Fedora 45 桌面定制 root 的实测（总计 1.8G：`/usr` 1.7G、`/boot` 110M、`/var` 仅 764K），按收益从大到小排列：
+以下体积来自两次 Fedora 45 定制 root 的实测：早期桌面 root 总计 1.8G（`/usr` 1.7G、`/boot` 110M、`/var` 仅 764K）；本次 XFCE + Cubic 解出的 root（`/run/media/may/A1/fedora/custom-root`，约 2.1G：`/usr` 1.9G、`/var` 100M、`/boot` 80M，单内核 `7.3.11-300.fc45.x86_64`，`/usr/bin/dnf` 指向 `dnf5`）。按收益从大到小排列；本次 root 与上一轮最大的差别是 `/usr/share/locale`（166M，尚未按白名单精简）、`/var/cache/libdnf5`（98M）与 `__pycache__`（29M）仍在。
 
 ### 1. 多语言 emoji 词典（145M → 7M，最安全的大头）
 
@@ -120,9 +120,19 @@ find /usr/share/ibus/dicts -maxdepth 1 -type f -name 'emoji-*.dict' \
   ! -name 'emoji-zh*' ! -name 'emoji-en*' -delete
 ```
 
-### 2. 旧内核（多内核并存时约 216M）
+### 2. `/usr/share/locale` 非中英文翻译（166M → 10M，本次最大头）
 
-实测中 `/lib/modules` 同时存在两代内核（各 184M），`/boot` 只生成了当前内核的 `initramfs`；旧内核的 `vmlinuz` 19M + `System.map` 13M + `config` 297K + 模块目录 184M 合计约 **216M**。先做只读核对：
+本次 XFCE root 的 `/usr/share/locale` 有 235 个语言目录、共 166M，其中 218 个非 `en*` / `zh*` / `C` 目录合计 155.3M；留 `en*` + `zh*` + `C` 仅 10.1M：
+
+```bash
+find /usr/share/locale -mindepth 1 -maxdepth 1 -type d ! -name 'en*' ! -name 'zh*' ! -name 'C' -exec rm -rf {} + #只保留 en*/zh*/C 翻译，可省约 155M；精简后非中英文环境下部分程序会回退英文
+```
+
+> 早期桌面 root 实测只有 11M / 18 个目录，已是该白名单，所以无需再清；**本次 XFCE root 尚未精简，务必执行本步**。
+
+### 3. 旧内核（多内核并存时约 216M；单内核可跳过）
+
+早期实测中 `/lib/modules` 同时存在两代内核（各 184M），`/boot` 只生成了当前内核的 `initramfs`；旧内核的 `vmlinuz` 19M + `System.map` 13M + `config` 297K + 模块目录 184M 合计约 **216M**。先做只读核对：
 
 ```bash
 ls -1 /lib/modules #确认哪个是 ISO 要启动的内核
@@ -130,6 +140,8 @@ ls -lah /boot
 rpm -qa 'kernel*' | sort #查看已装内核包，便于用包管理器移除
 cat /boot/loader/entries/*.conf 2>/dev/null || true #确认默认启动项不引用旧内核
 ```
+
+> 本次 XFCE root 只有单内核 `7.3.11-300.fc45.x86_64`（`/lib/modules` 仅 1 个目录，`/boot` 80M = `initramfs` 49M + `vmlinuz` 19M + `System.map` 13M + `config`/`.hmac` 等），**没有旧内核可删，本节直接跳过**；也不要删当前内核的 `initramfs-7.3.11-300.fc45.x86_64.img`。
 
 **优先用包管理器移除旧内核**（避免 rpm 数据库与实际文件不一致）：
 
@@ -148,30 +160,37 @@ find /boot -maxdepth 1 -type f \( -name "vmlinuz-$old_kver" -o -name "System.map
 rm -rf "/lib/modules/$old_kver"
 ```
 
-### 3. `/root` 与日常残留（Cubic 里是 root shell，可直接核对）
+### 4. dnf5 缓存、Python 字节码与 `/root` 等日常残留（Cubic 里是 root shell，可直接核对）
+
+本次 root 的 `dnf` 是 `dnf5` 软链接，包缓存实际在 `/var/cache/libdnf5`（98M，18 个 repodata/solv 元数据文件，无 `.rpm` 包），而 `/var/cache/dnf` 是空目录；Cubic 里两者都不是 bind mount，`dnf clean all` 可直接清掉 98M：
 
 ```bash
-ls -la /root #重点看 /root/mods（build.sh 复制的构建脚本副本，含 args.sh）、/root/.cache、/root/.bash_history
-rm -rf /root/mods /root/dracut-rebuild /root/.cache /root/.ssh /root/mirror-rank
-rm -f /root/.bash_history /root/.config/mimeapps.list
-find /var/log -mindepth 1 -delete
-find /tmp /var/tmp -mindepth 1 -delete 2>/dev/null || true
-rm -f /etc/resolv.conf /etc/localtime
-rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub
-: > /etc/machine-id
-: > /var/lib/dbus/machine-id
-mountpoint -q /var/cache/dnf || dnf clean all #有 bind mount 时必须跳过；清后继续装包需先 dnf makecache
+dnf clean all #清 dnf5 的 repodata/solv 缓存（约 98M）；清后继续装包需先 dnf makecache
+find / -path /proc -prune -o -path /sys -prune -o -path /dev -prune -o -path /run -prune -o -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true #清理 Python 字节码缓存，本次实测 61 个目录约 29M（主要在 /usr/lib64/python3.15）
+ls -la /root #重点看 /root/mods（build.sh 复制的构建脚本副本，含 args.sh）、/root/.cache、/root/.bash_history；/root 为 0700，需进 Cubic root shell 才能查看
+rm -rf /root/mods /root/dracut-rebuild /root/.cache /root/.ssh /root/mirror-rank #删构建脚本副本与 root 临时目录
+rm -f /root/.bash_history /root/.config/mimeapps.list #删交互历史与默认应用缓存
+find /var/log -mindepth 1 -delete #清 dnf5.log / dnf5.log.1 等装包日志（本次约 1.3M）
+find /tmp /var/tmp -mindepth 1 -delete 2>/dev/null || true #清临时目录
+rm -f /etc/resolv.conf /etc/localtime #构建期复制的 DNS 与时区文件，Live 启动会重新生成（本次 /etc/localtime 为 561 字节）
+rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub #清可能残留的 SSH 主机密钥（本次无）
+: > /etc/machine-id #清空固定 machine-id，避免所有 Live 实例共用同一 ID（本次已为空）
+: > /var/lib/dbus/machine-id #清空 dbus machine-id（本次 33 字节，需清）
 ```
 
-### 4. 按需精简与不可盲删的大头
+> 若从 `make chroot` 进入 rootfs，`/var/cache/dnf` 可能是宿主 `dnf-cache/` 的 bind mount，此时必须用 `mountpoint -q /var/cache/dnf || dnf clean all` 跳过；Cubic chroot 无此 bind mount，直接执行即可。
 
-- `/usr/share/fonts` 实测 163M：`google-noto-serif-cjk-vf-fonts` 55M、`google-noto-sans-mono-cjk-vf-fonts` 31M、`google-noto` 44M、无衬线 CJK 31M。中文桌面至少保留一套 CJK 字体。
+### 5. 按需精简与不可盲删的大头
+
+- `/usr/share/fonts` 实测 163M：`google-noto-serif-cjk-vf-fonts` 55M、`google-noto-sans-mono-cjk-vf-fonts` 31M、`google-noto` 44M、无衬线 CJK 31M。中文桌面至少保留一套 CJK 字体；若不需要衬线/等宽 CJK，可先 `dnf remove --dry-run google-noto-serif-cjk-vf-fonts google-noto-sans-mono-cjk-vf-fonts` 预览、再用 `dnf -y remove` 移除，可再省约 86M。
 - `/usr/share/icons` 45M：桌面图标主题依赖，**不要盲删**。
-- `/usr/share/locale` 实测仅 11M / 18 个目录，已是 `en*` + `zh*` 白名单，**无需再清**。
-- `/usr/share/doc`、`/usr/share/man`、`/usr/include`、`/usr/lib/gcc`、`__pycache__` 在最小底座上可能不存在，先 `ls` 再决定。
-- 不可盲删的大头：`libLLVM.so.23.1` 146M、`libgallium` 54M、`rpmdb.sqlite` 40M、`libpinyin` 37M、`libicudata` 31M、`/usr/lib/locale` 23M，均为图形栈、RPM 数据库与中文输入依赖。
+- `/usr/share/locale`：若已按第 2 步清理，剩 `en*` + `zh*` + `C` 共 10.1M / 17 个目录，**无需再清**（早期桌面 root 的 11M / 18 个目录即属此类）；未清理的 root 可达 166M / 235 个目录。
+- 文档与开发文件：本次实测 `/usr/share/doc` 44M、`/usr/share/man` 13M、`/usr/share/info` 2.1M、`/usr/share/help` 80K、`/usr/include` 84K、`/usr/share/gir-1.0` 644K，连同 `__pycache__` 29M 可一并清理（约 89M）；`/usr/share/licenses` 13M 建议保留许可证文本；`/usr/lib/gcc`、`/usr/share/gtk-doc` 在最小底座上不存在，先 `ls` 再决定。
+- `/usr/share/backgrounds` 13M：默认壁纸 `default.jxl` 等是符号链接，指向 `./f45/default/f45-01-day.jxl` 等文件；若已在 XFCE 里换成自定义壁纸，可删 `f45/`、`images/` 省约 13M，否则保留。
+- `/usr/share/poppler` 13M、`/usr/share/misc` 13M：PDF 的 CMap/编码与杂项数据，中文 PDF 显示依赖，**不要盲删**。
+- 不可盲删的大头：`libLLVM.so.23.1` 146M、`libgallium` 54M、`/usr/lib/sysimage/rpm`（`rpmdb.sqlite` 37M）、`libpinyin` 37M、`libicudata.so.78.3` 32M、`/usr/lib/locale` 23M，均为图形栈、RPM 数据库与中文输入/语言环境依赖。
 
-> **Cubic 场景特别提醒**：`/etc/dracut.conf.d/99-fedora-live.conf` 若只有 `hostonly="no"` + `add_dracutmodules+=" dmsquash-live "`（约 51 字节），说明缺少虚拟机存储驱动白名单；不需要在 Cubic 里手改，`make iso` 的 `rebuild_dracut_initrd_from_rootfs()` 会重写补齐，但**不要删除该文件**。
+> **Cubic 场景特别提醒**：`/etc/dracut.conf.d/99-fedora-live.conf` 若只有 `hostonly="no"` + `add_dracutmodules+=" dmsquash-live "`（约 51 字节），说明缺少虚拟机存储驱动白名单；不需要在 Cubic 里手改，`make iso` 的 `rebuild_dracut_initrd_from_rootfs()` 会重写补齐，但**不要删除该文件**。本次 XFCE root 的该文件为 159 字节，已含 `hv_vmbus`/`virtio_scsi`/`nvme` 等虚拟机存储驱动白名单，直接保留即可。
 
 > **宿主侧直接执行（备选）**：以下第 1–5 组覆盖上面 chroot 版的清理内容，并额外包含第 5 组工程目录中间产物；与 chroot 版任选其一，勿混用。
 
@@ -241,11 +260,17 @@ rm -f ./*.iso #根目录下的旧 ISO（正式产物在 dist/）
 | `new_building_os/etc/dracut.conf.d/99-fedora-live.conf` | `hostonly="no"`、`dmsquash-live` 与虚拟机存储驱动白名单，删除会破坏 Live initrd 构建 |
 | `new_building_os/etc/skel/` 与 `new_building_os/usr/local/sbin/create-live-user` | `liveuser` 开机创建与个性化配置的来源；删掉会导致 `/etc/skel` 定制失效 |
 | `new_building_os/{dev,proc,sys,run}` 挂载点本身 | 先退出 chroot 让 `unmount_live_root` 卸载，不要直接删目录 |
+| `new_building_os/usr/lib/sysimage/rpm/` | rpm 数据库（本次 37M），删了 `rpm`/`dnf` 全部失效，无法再装包或查询包信息 |
+| `new_building_os/usr/lib/locale/` | glibc 本地化存档（23M），`zh_CN.UTF-8` 等 locale 运行时依赖，不可按语言目录那样按白名单删 |
+| `new_building_os/usr/share/poppler/` | PDF 的 CMap/编码数据（13M），中文 PDF 显示依赖 |
 
 > 内核升级说明：`build.sh` 从 `/lib/modules/$kernel_version` 推导 `$kernel_version`，并在 `rebuild_dracut_initrd_from_rootfs()` 里用 `dracut -f --kver "$kernel_version" /boot/initramfs-$kernel_version.img` 重建 initrd。清理旧 initrd 请用上面的动态白名单命令，升级内核后不用改命令；旧内核的 `/boot/vmlinuz-*` 与 `/usr/lib/modules/<kver>` 也不宜盲删。
+> Cubic 场景补充：Fedora 45 的 `dnf` 指向 `dnf5`，缓存目录是 `/var/cache/libdnf5`（本次 98M，无 `.rpm` 包），与 `make chroot` 里的 `/var/cache/dnf` bind mount 不是同一回事；清理前用 `mountpoint -q /var/cache/libdnf5` 确认没有 bind mount 即可 `dnf clean all`。
 
 ## 效果预估（按宿主侧第 1–5 组编号）
 
 - 只做第 1 组：去掉构建机日志、`/root/mods` 脚本副本与固定 machine-id，ISO 内不再残留宿主构建信息。
 - 加上第 2、3 组：去掉 Python 字节码与软件包文档/开发头文件，压缩后通常可省下明显体积（具体取决于装了哪些桌面与开发工具）。
 - 再做第 4 组 locale 与固件精简：可进一步缩小 ISO，但会牺牲非中英文语言支持与部分硬件固件，请按需取舍。
+
+**Cubic 实测效果预估（本次 XFCE root，按上面第 1–5 节）**：第 1 节 emoji 词典约 137M + 第 2 节 locale 约 155M + 第 4 节 dnf5 缓存 98M / `__pycache__` 29M / 日志与残留约 2M + 第 5 节文档与开发文件约 89M，合计约 **510M**（未压缩）；若再按需移除衬线/等宽 CJK 字体约 86M，总计可省约 **600M**。

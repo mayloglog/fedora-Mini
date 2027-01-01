@@ -78,5 +78,15 @@ systemctl enable sshd.service >/dev/null 2>&1 || {
 }
 print_ok "Enable sshd.service at boot"
 
+# 4b. If firewalld is installed in this rootfs, permanently allow SSH in the
+#     default zone so connections are not rejected once firewalld is enabled.
+#     firewall-offline-cmd edits the zone XML on disk (no daemon needed in
+#     chroot); --add-service is idempotent. Skip silently when firewalld is
+#     absent (the minimal base image does not install it).
+if command -v firewall-offline-cmd >/dev/null 2>&1; then
+    firewall-offline-cmd --add-service=ssh >/dev/null 2>&1 || true
+    print_ok "Allow SSH in firewalld"
+fi
+
 # 5. Show effective config in the build log (non-fatal).
 sshd -T 2>/dev/null | grep -iE '^(permitrootlogin|passwordauthentication) ' || true

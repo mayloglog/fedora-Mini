@@ -11,20 +11,25 @@
 ```bash
 set -e
 
-# 1. 安装 XFCE 组件：核心组 + 显示管理器 + X server + D-Bus/PolicyKit + 系统信息工具
+# 1. 安装 XFCE 组件：核心组 + 显示管理器 + X server + D-Bus/PolicyKit + 系统信息工具 + 网络管理组件
+#    systemd-pam 提供 pam_systemd.so，让 LightDM 会话注册到 systemd-logind；缺它时
+#    xfce-polkit 取不到 subject，登录后弹空白 "XFCE PolicyKit Agent" 错误框。
+#    网络管理组件：NetworkManager（底座通常已装）+ nm-applet 托盘 + nm-connection-editor 图形编辑。
 dnf -y install --setopt=install_weak_deps=False \
     @^xfce-desktop lightdm xorg-x11-server-Xorg \
-    dbus-x11 dbus-daemon dbus-tools polkit xfce-polkit \
+    dbus-x11 dbus-daemon dbus-tools polkit xfce-polkit systemd-pam \
     xfce4-taskmanager hardinfo2 \
+    NetworkManager network-manager-applet nm-connection-editor \
     || dnf -y install --setopt=install_weak_deps=False \
         xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings \
         thunar xfce4-terminal xfce4-appfinder \
         lightdm xorg-x11-server-Xorg \
-        dbus-x11 dbus-daemon dbus-tools polkit xfce-polkit \
-        xfce4-taskmanager hardinfo2
+        dbus-x11 dbus-daemon dbus-tools polkit xfce-polkit systemd-pam \
+        xfce4-taskmanager hardinfo2 \
+        NetworkManager network-manager-applet nm-connection-editor
 
 # 2. 启用 systemd 单元（--installroot 不应用 presets）
-systemctl enable dbus.socket dbus-daemon.service polkit.service lightdm.service
+systemctl enable dbus.socket dbus-daemon.service polkit.service lightdm.service NetworkManager.service
 systemctl --global enable dbus.socket dbus-daemon.service
 
 # 3. 中文语言包与默认 locale（不要禁用弱依赖，否则翻译包装不进来）
@@ -44,6 +49,9 @@ command -v dbus-launch
 command -v hardinfo2
 command -v xfce4-taskmanager
 test -x /usr/libexec/xfce-polkit || command -v xfce-polkit
+test -f /usr/lib64/security/pam_systemd.so #缺它登录会话不注册到 logind，弹空白 XFCE PolicyKit Agent 错误框
+command -v nm-applet
+command -v nm-connection-editor
 test -s /etc/pam.d/system-auth
 ```
 
@@ -68,8 +76,9 @@ test -s /etc/pam.d/system-auth
 ```bash
 dnf -y install --setopt=install_weak_deps=False \
     @^xfce-desktop lightdm xorg-x11-server-Xorg \
-    dbus-x11 dbus-daemon dbus-tools polkit xfce-polkit \
-    xfce4-taskmanager hardinfo2
+    dbus-x11 dbus-daemon dbus-tools polkit xfce-polkit systemd-pam \
+    xfce4-taskmanager hardinfo2 \
+    NetworkManager network-manager-applet nm-connection-editor
 ```
 
 | 包 | 作用 | 缺失时的症状 |
@@ -80,18 +89,35 @@ dnf -y install --setopt=install_weak_deps=False \
 | `dbus-daemon` / `dbus-tools` | 会话/系统总线及工具 | 同上，xfconfd、设置服务无法连总线 |
 | `polkit` | polkitd 守护进程 | 授权请求没人处理 |
 | `xfce-polkit` | XFCE 认证代理 | 登录后弹 `XFCE PolicyKit Agent` 错误框（`polkit_agent_listener_register` 失败） |
+| `systemd-pam` | 提供 `/usr/lib64/security/pam_systemd.so`，把登录会话注册到 `systemd-logind` | 登录后弹**空白** `XFCE PolicyKit Agent` 错误框（`polkit_agent_listener_register` 断言 `POLKIT_IS_SUBJECT(subject)` 失败），polkit 提权（挂载 U 盘、`pkexec` 等）失效 |
 | `xfce4-taskmanager` | 系统监视器 | 无任务管理器 |
 | `hardinfo2` | 系统信息程序 | 无系统信息查看器 |
+| `NetworkManager` | 网络管理守护进程（底座通常已装） | 无网络、无 `nmcli` |
+| `network-manager-applet` | 托盘网络图标 `nm-applet` | 面板/托盘没有网络图标，无法图形化切换连接 |
+| `nm-connection-editor` | 图形化网络连接编辑器 | 无法在 GUI 里编辑有线/Wi-Fi/VPN 连接 |
+
+> **修补：空白 `XFCE PolicyKit Agent` 弹框**。`polkit` 和 `xfce-polkit` 都在时仍可能弹空白错误框，原因是 `authselect` 生成的 `system-auth` 与 LightDM 的 PAM 栈只以 `-session optional pam_systemd.so` 引用该模块，而 `--setopt=install_weak_deps=False` 没把 `systemd-pam` 拉进来：登录照常成功，但会话没有注册进 `systemd-logind`，`xfce-polkit` 取不到当前进程的 `PolkitUnixSession` subject，注册失败。补装即可修复：
+>
+> ```bash
+> dnf -y install systemd-pam
+> ls -l /usr/lib64/security/pam_systemd.so #确认已生成
+> ```
+>
+> 另注：Fedora 45 的 `polkit.service` 已无 `[Install]` 段，靠 D-Bus 激活；`systemctl enable polkit.service` 会提示没有安装配置，属正常现象，不影响 polkit 工作。
+>
+> 网络管理：`xfce4-network-manager-plugin` 在 Fedora 仓库已不提供，XFCE 下直接使用 `network-manager-applet`（`nm-applet` 托盘图标）+ `nm-connection-editor`（连接编辑器），并在 `/etc/xdg/autostart` 加入 `nm-applet` 自启（包已自带 `nm-applet.desktop`，装完即可）；`xfce4-panel` 的 `Status Tray Plugin` 负责显示该图标。
 
 ## 3. systemd presets 不生效，需要手动 enable
 
 ```bash
 systemctl enable dbus.socket dbus-daemon.service polkit.service
 systemctl --global enable dbus.socket dbus-daemon.service
-systemctl enable lightdm.service
+systemctl enable lightdm.service NetworkManager.service
 ```
 
-`--global` 作用于所有用户级 unit（session bus），只做 `systemctl enable` 不会启用用户态单元。
+`--global` 作用于所有用户级 unit（session bus），只做 `systemctl enable` 不会启用用户态单元。`NetworkManager` 是底座已有的网络服务，装了 `nm-applet`/`nm-connection-editor` 后要保持启用。
+
+> Fedora 45 的 `polkit.service` 没有 `[Install]` 段（靠 D-Bus 激活），`systemctl enable polkit.service` 会提示 "no installation config"，可忽略；这句保留是为了兼容旧版本。
 
 ## 4. 中文语言包
 
@@ -224,6 +250,7 @@ sudo rm -f /usr/share/applications/liveinst.desktop /etc/xdg/autostart/liveinst-
 ## 10. 排查建议
 
 - **弹 `Unable to contact settings server`**：确认 `dbus-x11` 已装、session bus 已启用。
-- **弹 `XFCE PolicyKit Agent`**：`polkit.service` 未启用或 `polkit` 未安装，导致 agent 无法向 polkitd 注册。
+- **弹 `XFCE PolicyKit Agent`**：`polkit`/`xfce-polkit` 已装时，先查 `/usr/lib64/security/pam_systemd.so` 是否存在；缺失（`systemd-pam` 未装）会让登录会话不注册到 `systemd-logind`，`xfce-polkit` 取不到 subject 而弹空白错误框，执行 `dnf -y install systemd-pam` 后重打包即可。
+- **面板没有网络图标**：确认已装 `network-manager-applet`（`nm-applet`）并启用 `NetworkManager.service`，Xfce 面板需添加 `Status Tray Plugin`（通知区）来显示托盘图标；编辑连接用 `nm-connection-editor`。
 - **界面语言不对**：确认 `langpacks-zh_CN` 安装时未禁用弱依赖，`/etc/locale.conf` 内容正确。
 - **ISO 没生效**：改动在 rootfs 里，必须重新执行 `make iso`；CI 上需提交推送后重跑 workflow。

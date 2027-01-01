@@ -37,7 +37,7 @@ concurrency:
 env:
   FEDORA_VERSION: ${{ inputs.fedora_version || '45' }}
   SQUASHFS_COMPRESSION: ${{ inputs.compression || 'xz' }}
-  ENABLE_SSH: ${{ inputs.enable_ssh == 'true' && '1' || '0' }}
+  ENABLE_SSH: ${{ (inputs.enable_ssh == true || inputs.enable_ssh == 'true') && '1' || '0' }}
   TARGET_NAME: fedora-xfce-test
   TARGET_BUSINESS_NAME: Fedora-XFCE-Test
   TARGET_BUILD_VERSION: ci

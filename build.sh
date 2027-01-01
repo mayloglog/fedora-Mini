@@ -681,6 +681,48 @@ function build_iso() {
 }
 
 #==========================
+# Re-apply the Live SSH option
+#==========================
+# `make iso` only repacks the rootfs and does NOT run apply_mods(), so changing
+# ENABLE_SSH in `make cfg` / `make menuconfig` and then running `make iso` used
+# to leave openssh-server uninstalled. Re-run mods/04-ssh-mod against the
+# current args.sh right before packing so `make` and `make iso` both honor the
+# SSH option: install openssh-server, enable sshd at boot, set root/root and
+# allow root password login. The mod is idempotent in both directions (0
+# disables sshd again), so re-running it on every pack is safe.
+function apply_ssh_option_from_args() {
+    local root="$LIVE_ROOT"
+    local ssh_value="${ENABLE_SSH:-0}"
+
+    print_ok "Applying Live SSH option (ENABLE_SSH=$ssh_value)..."
+
+    # Refresh the mod scripts inside the rootfs: it may be from an older build
+    # or a Cubic/customized rootfs where /root/mods is stale or missing.
+    sudo mkdir -p "$root/root/mods"
+    sudo cp -r "$SCRIPT_DIR/mods/." "$root/root/mods/"
+    sudo cp "$SCRIPT_DIR/args.sh" "$root/root/mods/args.sh"
+    sudo cp "$SCRIPT_DIR/shared.sh" "$root/root/mods/shared.sh"
+
+    # Turning SSH on for an existing rootfs runs `dnf install openssh-server`
+    # inside the chroot, which needs a resolver. cleanup_live_image() removes
+    # /etc/resolv.conf after every build, so restore it when missing.
+    if [[ ! -s "$root/etc/resolv.conf" ]] || \
+       ! grep -Eq '^[[:space:]]*nameserver' "$root/etc/resolv.conf" 2>/dev/null; then
+        sudo cp -L /etc/resolv.conf "$root/etc/resolv.conf" 2>/dev/null || true
+    fi
+
+    sudo chroot "$root" /usr/bin/env \
+        ENABLE_SSH="$ssh_value" \
+        TARGET_ARCH="$TARGET_ARCH" \
+        TARGET_FEDORA_VERSION="$TARGET_FEDORA_VERSION" \
+        TARGET_NAME="$TARGET_NAME" \
+        TARGET_BUSINESS_NAME="$TARGET_BUSINESS_NAME" \
+        TARGET_BUILD_VERSION="$TARGET_BUILD_VERSION" \
+        bash -c 'source /root/mods/shared.sh; source /root/mods/args.sh; bash /root/mods/04-ssh-mod/install.sh'
+    judge "Apply Live SSH option (ENABLE_SSH=$ssh_value)"
+}
+
+#==========================
 # Shared finalize path
 #==========================
 # Both `make` and `make iso` go through here. The initrd is regenerated from
@@ -689,6 +731,7 @@ function build_iso() {
 function finalize_and_build_iso() {
     mount_chroot_fs
     mount_rpm_cache "$LIVE_ROOT" "$DNF_CACHE_DIR"
+    apply_ssh_option_from_args
     if ! rebuild_dracut_initrd_from_rootfs; then
         unmount_live_root
         return 1

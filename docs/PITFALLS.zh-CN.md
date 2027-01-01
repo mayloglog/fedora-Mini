@@ -3,6 +3,7 @@
 > 适用对象：在多台机器上继续推进本项目的自己 / 协作者 / 其他 AI 开发助手。
 > 本文只记录**实际踩过的坑**与**当前代码中已固化的对策**，不重复 README 的基础用法。
 > 对应代码状态：以撰写本文时的 HEAD 为准（2026-12-13，`main` 与 `origin/main` 同步）；2026-12-11 之后的提交只改了 README 和本文，构建脚本未变。
+> 2027-01-01 增补：`build.sh` 新增 `apply_ssh_option_from_args()`（`make iso` 也会按当前 `ENABLE_SSH` 重放 `04-ssh-mod`），`mods/04-ssh-mod/install.sh` 增加 firewalld 放行；对应 [F5](#f5-选了-live-ssh-却没装上-openssh-server)。
 > 仓库：`https://github.com/mayloglog/fedora-Mini.git`，分支 `main`。
 
 ---
@@ -23,6 +24,7 @@
 | 启动到图形但无登录提示 / audit 刷屏 | rootfs 服务 | [F. rootfs 与服务](#f-rootfs-与服务) |
 | 账号密码都对却 `Login incorrect` / liveuser 看不到 | PAM / Live 用户 | [F1](#f1-live-账号开机创建而不是构建时创建) |
 | 想让 ISO 开机可 SSH / root 密码是什么 | `ENABLE_SSH` 开关 | [F1](#f1-live-账号开机创建而不是构建时创建) / [F3](#f3-到达-grapicaltarget-但没有任何登录提示假死) |
+| 选了 Live SSH 却没装 openssh-server / 装盘后连不上 | SSH 开关重放 | [F5](#f5-选了-live-ssh-却没装上-openssh-server) |
 | 桌面弹 `Unable to contact settings server` | XFCE D-Bus | [G. 桌面定制](#g-桌面定制) |
 | 肉桂窗口没标题栏 / `Cri-3.0.typelib` | 肉桂 | [G2](#g2-肉桂-cinnamon) |
 | RPM 重复下载、`make clean` 丢缓存 | 缓存 | [H. RPM 缓存与清理](#h-rpm-缓存与清理) |
@@ -147,6 +149,7 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 - `make iso`：
   - 要求 `new_building_os/` 和 `fsimg/` 都存在（所以至少先跑过一次 `make` 或 `make chroot` 已构建 rootfs）；
   - 是**唯一的打包点**：从最终 rootfs 重建 dracut initrd → `cleanup_live_image()` → `mkfs.ext4` 打包 `fsimg/rootfs.img` → `livemedia-creator --make-iso` → `dist/*.iso` → `implantisomd5 --force` → `.sha256`。
+  - 挂载 rootfs 后先调用 `apply_ssh_option_from_args()`，按当前 `args.sh` 的 `ENABLE_SSH` 重放 `mods/04-ssh-mod`（见 [F5](#f5-选了-live-ssh-却没装上-openssh-server)）；这是让 `make iso` 也能切换 SSH 开关的必要步骤，不要删。
 - 结论：**chroot 里改完必须 `make iso`**；只跑 `make chroot` 永远不会更新 ISO。
 
 ### D3. `livemedia-creator` / lorax 的隐性要求
@@ -261,6 +264,14 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 - **需要 mod 看到的配置就写进 `args.sh`**，不要只在 CI 里 `export`。
 - 复制进去的脚本在 `/root/mods/`；`install_all_mods.sh` 按目录名数字顺序执行。
 
+### F5. 选了 Live SSH 却没装上 openssh-server
+
+- **现象**：在 `make cfg` / `make menuconfig` 里把 Live SSH 选为 **y** 后只跑了 `make iso`（或先 `make` 再改配置再 `make iso`），产出的 ISO 或 Calamares 安装后的系统里 `rpm -q openssh-server` 仍是「未安装」，VBox NAT 2222→22 连接被 `Connection reset by peer`。
+- **原因**：`make iso` 只做 `finalize_and_build_iso()` 打包，**不重跑 `apply_mods()`**；`mods/04-ssh-mod` 只在 `make` / 首次 `make chroot` 建 rootfs 时执行。以前改完 `ENABLE_SSH` 必须重新 `make` 才生效。
+- **现版修复**：`finalize_and_build_iso()` 挂载 rootfs 后先调用 `apply_ssh_option_from_args()`，把最新的 `mods/` 同步进 rootfs 并按当前 `args.sh` 重跑 `04-ssh-mod`（装 openssh-server、enable sshd、root/root、`PermitRootLogin yes`、有 firewalld 时 `firewall-offline-cmd --add-service=ssh`），`ENABLE_SSH=0` 同样会把 sshd 关掉，双向幂等；所以切换开关后直接 `make iso` 即可。
+- **装到硬盘的系统**：若构建 ISO 时开启了 SSH，Calamares 安装后的目标系统会保留 openssh-server 与已启用的 sshd；但 `calamares-final` 会 `passwd -l root` 并把 `PermitRootLogin` 改成 `prohibit-password`，应使用安装时创建的**普通用户 + 密码**登录，root 不能密码 SSH（有意的安全加固）。
+- **Cubic 二次打包不走 `mods/`**：在 Cubic 解出的 chroot 里若需要 SSH，要手工执行 `dnf -y install openssh-server`、`systemctl enable sshd.service`、`echo 'PermitRootLogin yes' >> /etc/ssh/sshd_config` 并设 root 密码（或重新走 `make cfg` → `make iso`）。
+
 ---
 
 ## G. 桌面定制
@@ -273,6 +284,8 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
   - `dbus-x11`（提供 `dbus-launch`，否则弹 `Unable to contact settings server`）；
   - `dbus-daemon`、`dbus-tools`；
   - `polkit` + `xfce-polkit`（否则登录后弹 `XFCE PolicyKit Agent` 错误框，agent 无法向 polkitd 注册）；
+  - `systemd-pam`（提供 `/usr/lib64/security/pam_systemd.so`；缺失时会话不注册到 `systemd-logind`，`xfce-polkit` 取不到 subject，登录后弹**空白** `XFCE PolicyKit Agent` 错误框，详见 `docs/xfce-customization.md` 第 2 节）；
+  - 网络管理：`network-manager-applet`（`nm-applet` 托盘）+ `nm-connection-editor`（Fedora 已不提供 `xfce4-network-manager-plugin`）；
   - `xfce4-taskmanager`、`hardinfo2`（系统监视器 / 系统信息）；
   - `lightdm`、`xorg-x11-server-Xorg`。
 - `--installroot` 不应用 presets：`systemctl enable dbus.socket dbus-daemon.service polkit.service lightdm.service` + `systemctl --global enable dbus.socket dbus-daemon.service` 都要做。
@@ -367,6 +380,7 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 | 有账号仍 `Login incorrect` | authselect 的 `system-auth` 是 `%ghost`，`dnf --installroot` 不生成；kickstart `authselect` 在 `--fs-image` 不执行 | mod 03 执行 `authselect select` 或回退手写 PAM，并强制 `pam_unix.so nullok` | [F2](#f2-登录失败-login-incorrect-即使密码对) |
 | XFCE 登录后 `Unable to contact settings server: Failed to execute child process "dbus-launch"` | `dbus-x11` 未装；`install_weak_deps=False` 不拉弱依赖 | 显式装 `dbus-x11 dbus-daemon dbus-tools` 并 `--global enable` 用户单元 | [G1](#g1-xfce最小化组会漏掉关键组件) |
 | 登录后弹 `XFCE PolicyKit Agent` 错误框 | 缺 `polkitd`，agent 注册失败 | 显式装 `polkit` + `xfce-polkit`，`systemctl enable polkit.service` | [G1](#g1-xfce最小化组会漏掉关键组件) |
+| 登录后弹**空白** `XFCE PolicyKit Agent` 错误框 | 缺 `systemd-pam`（`pam_systemd.so`），登录会话未注册到 `systemd-logind`，agent 取不到 subject | 显式装 `systemd-pam` | [G1](#g1-xfce最小化组会漏掉关键组件) |
 | 肉桂 ISO 启动后直接进文本控制台 | `lightdm` 没被当作依赖拉进来 | 显式 `dnf -y install lightdm`，并用 `autologin-session=cinnamon` | [G2](#g2-肉桂-cinnamon) |
 | 肉桂进桌面但窗口没标题栏 / 报 `Cri-3.0.typelib` 缺失 | 只装 `cinnamon`，缺 `muffin`/`cinnamon-session`/`cjs` 等核心包 | 显式列最小集合或走完整环境组；必要时 `dnf -y update` | [G2](#g2-肉桂-cinnamon) |
 | `dnf provides` 返回不同仓库的 NEVRA 导致事务被拒 | updates 与 fedora 仓库版本不一致（如 `6.8.4` vs `6.7.9^unstable`） | 只传包名给 `dnf install`，不传 NEVRA | [G2](#g2-肉桂-cinnamon) |
