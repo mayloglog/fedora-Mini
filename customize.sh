@@ -187,6 +187,21 @@ menu_choice "SquashFS Compression" \
     lzo  "lzo  - fastest, larger image" || exit 0
 comp_value="$result"
 
+# Live SSH access. Enabling it installs openssh-server, enables sshd at boot
+# and sets root password to "root" (same convention as arch-mini).
+ssh_current=$(get ENABLE_SSH)
+ssh_text="Enable SSH server in the generated Live ISO?\n\nyes: openssh-server + sshd on boot, root password = root\nno : console-only, sshd off, root password empty\n\nCurrent: $ssh_current"
+if [[ "$ssh_current" == "1" ]]; then
+    menu_choice "Live SSH Access" "$ssh_text" \
+        y "yes: enable SSH (root/root)" \
+        n "no : console-only, no SSH" || exit 0
+else
+    menu_choice "Live SSH Access" "$ssh_text" \
+        n "no : console-only, no SSH (default)" \
+        y "yes: enable SSH (root/root)" || exit 0
+fi
+ssh_value=$([[ "$result" == "y" ]] && printf 1 || printf 0)
+
 if [[ ! "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
     msg "Invalid system name" "Use lowercase letters, digits, dot, underscore or hyphen."
     exit 1
@@ -230,14 +245,16 @@ set_val CUSTOM_DNF_REPO_PATH "artifacts/$name"
 set_val KEEP_DOWNLOADED_RPMS "$keep_value"
 set_val ALLOW_CROSS_VERSION_BUILD "$cross_value"
 set_val SQUASHFS_COMPRESSION "$comp_value"
+set_val ENABLE_SSH "$ssh_value"
 
 SAVED_CHANGES=true
 cache_text=$([[ "$keep_value" == "1" ]] && printf 'yes' || printf 'no')
 cross_text=$([[ "$cross_value" == "1" ]] && printf 'yes' || printf 'no')
+ssh_desc=$([[ "$ssh_value" == "1" ]] && printf 'yes (root/root)' || printf 'no (console only)')
 if [[ -n "$key_url" ]]; then
     msg "Configuration saved" \
-        "System: $display ($name) $version\nArchitecture: $arch_value\nFedora release: $release\nChannel: $channel_value\nCustom repo: $server\nKey imported from:\n$key_url\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value"
+        "System: $display ($name) $version\nArchitecture: $arch_value\nFedora release: $release\nChannel: $channel_value\nCustom repo: $server\nKey imported from:\n$key_url\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value\nLive SSH: $ssh_desc"
 else
     msg "Configuration saved" \
-        "System: $display ($name) $version\nArchitecture: $arch_value\nFedora release: $release\nChannel: $channel_value\nRepo: Fedora only\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value"
+        "System: $display ($name) $version\nArchitecture: $arch_value\nFedora release: $release\nChannel: $channel_value\nRepo: Fedora only\nKeep .rpm cache: $cache_text\nAllow cross-version: $cross_text\nSquashFS compression: $comp_value\nLive SSH: $ssh_desc"
 fi

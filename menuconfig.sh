@@ -123,6 +123,7 @@ edit_build() {
             "cache"  "Keep downloaded .rpm  [$([[ "$(get KEEP_DOWNLOADED_RPMS)" == "1" ]] && printf yes || printf no)]" \
             "cross"  "Allow cross-version   [$([[ "$(get ALLOW_CROSS_VERSION_BUILD)" == "1" ]] && printf yes || printf no)]" \
             "comp"   "SquashFS compression  [$(get SQUASHFS_COMPRESSION)]" \
+            "ssh"    "Live SSH access       [$([[ "$(get ENABLE_SSH)" == "1" ]] && printf yes || printf no)]" \
             "back"   "< Back"
         case "$result" in
             arch)
@@ -172,6 +173,18 @@ edit_build() {
                     "zstd" "zstd - good ratio, much faster" \
                     "gzip" "gzip - widest compatibility" \
                     "lzo"  "lzo  - fastest, larger image" 3>&1 1>&2 2>&3) && set_val SQUASHFS_COMPRESSION "$comp_choice"
+                ;;
+            ssh)
+                local ssh_choice ssh_current
+                ssh_current=$(get ENABLE_SSH)
+                ssh_choice=$($DIALOG --title "Live SSH Access" \
+                    --menu "Enable SSH server in the generated Live ISO?\n\nyes: openssh-server + sshd on boot, root password = root\nno : console-only, sshd off, root password empty\n\nCurrent: $ssh_current" 0 0 2 \
+                    "y" "yes: enable SSH (root/root)" \
+                    "n" "no : console-only, no SSH" 3>&1 1>&2 2>&3) || continue
+                case "$ssh_choice" in
+                    y) set_val ENABLE_SSH 1 ;;
+                    n) set_val ENABLE_SSH 0 ;;
+                esac
                 ;;
             back|"") return ;;
         esac

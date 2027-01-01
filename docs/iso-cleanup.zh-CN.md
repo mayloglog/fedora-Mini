@@ -11,7 +11,8 @@
 `build.sh` 在每次 `make` / `make iso` 里已经会自动处理一部分内容，**无需重复手动执行**：
 
 - `cleanup_live_image()`：清空 `new_building_os/var/log/`、`new_building_os/tmp/`，删除 `/root/.bash_history`、`/root/.config/mimeapps.list`、`/root/.cache`、SSH 主机密钥 `/etc/ssh/ssh_host_*_key*`、`/etc/resolv.conf`、`/etc/localtime`；删除前会把 `var/cache/dnf` 里的 `.rpm` 安全复制到 `dnf-cache/`。
-- `mods/85-cleanup-mod/install.sh`：清空 `/etc/machine-id` 与 `/var/lib/dbus/machine-id`，禁用 `sshd.service` / `sshd.socket`，启用 `getty@tty1.service` 与 `serial-getty@ttyS0.service`。
+- `mods/04-ssh-mod/install.sh`：按 `ENABLE_SSH`（默认 0）决定是否安装 openssh-server、启用 `sshd.service` 并设置 root/root；关闭时会禁用 sshd 并清空 root 密码，保证复用旧 rootfs 时开关仍生效。
+- `mods/85-cleanup-mod/install.sh`：清空 `/etc/machine-id` 与 `/var/lib/dbus/machine-id`，启用 `getty@tty1.service` 与 `serial-getty@ttyS0.service`（sshd 已交由 mod 04 按开关处理）。
 - `rebuild_dracut_initrd_from_rootfs()`：从最终 rootfs 重建 `/boot/initramfs-<内核版本>.img`、按需要补建 `/boot/vmlinuz-<内核版本>`、恢复 lorax 所需的签名 `gcd*.efi`，并重写 `/etc/dracut.conf.d/99-fedora-live.conf`（含虚拟机存储驱动白名单）。
 
 但 `make chroot` 里的后续 `dnf install` 会重新产生日志、缓存与 `machine-id`，而 `/root/mods`（构建脚本副本）与文档、语言包等大体积内容不会被自动删除。因此准备发布最终 ISO 时，仍建议按下面手动清理。

@@ -21,6 +21,11 @@ on:
           - xz
           - zstd
           - gzip
+      enable_ssh:
+        description: Enable live SSH server (root password = root; off = console-only ISO)
+        required: true
+        default: false
+        type: boolean
 permissions:
   contents: read
 
@@ -31,6 +36,7 @@ concurrency:
 env:
   FEDORA_VERSION: ${{ inputs.fedora_version || '45' }}
   SQUASHFS_COMPRESSION: ${{ inputs.compression || 'xz' }}
+  ENABLE_SSH: ${{ inputs.enable_ssh == 'true' && '1' || '0' }}
   TARGET_NAME: fedora-base
   TARGET_BUSINESS_NAME: Fedora Base
   TARGET_BUILD_VERSION: ci
@@ -85,6 +91,7 @@ jobs:
             -e TARGET_NAME="$TARGET_NAME" \
             -e TARGET_BUSINESS_NAME="$TARGET_BUSINESS_NAME" \
             -e TARGET_BUILD_VERSION="$TARGET_BUILD_VERSION" \
+            -e ENABLE_SSH="$ENABLE_SSH" \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -v "$RUNNER_TEMP/fedora-build.sh:/fedora-build.sh:ro" \
             -w /workspace \

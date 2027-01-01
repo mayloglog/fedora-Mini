@@ -12,16 +12,8 @@ truncate -s 0 /etc/machine-id 2>/dev/null || true
 truncate -s 0 /var/lib/dbus/machine-id 2>/dev/null || true
 judge "Truncate machine id"
 
-# The Live image must not expose an SSH listener merely because the payload
-# carries openssh-server (Fedora unit name is sshd, not ssh).
-for unit in sshd.service sshd.socket; do
-    if [[ -e "/etc/systemd/system/$unit" ]] \
-        || [[ -e "/run/systemd/system/$unit" ]] \
-        || [[ -e "/usr/lib/systemd/system/$unit" ]]; then
-        systemctl disable "$unit" >/dev/null 2>&1 || true
-    fi
-done
-judge "Disable Live Secure Shell listeners"
+# sshd enable/disable and root password are decided by mods/04-ssh-mod from
+# ENABLE_SSH (default off: console-only). Do not disable sshd here unconditionally.
 
 # dnf --installroot does not apply systemd presets, so no getty is enabled in
 # the minimal rootfs. The ISO then boots to graphical.target but never shows

@@ -22,6 +22,7 @@
 | Hyper-V / VMware / VirtualBox / QEMU / Xen 下卡在找 Live 卷 | 虚拟机 initrd 驱动 | [E4](#e4-虚拟机启动hyper-v-与其他-hypervisor-的存储驱动) |
 | 启动到图形但无登录提示 / audit 刷屏 | rootfs 服务 | [F. rootfs 与服务](#f-rootfs-与服务) |
 | 账号密码都对却 `Login incorrect` / liveuser 看不到 | PAM / Live 用户 | [F1](#f1-live-账号开机创建而不是构建时创建) |
+| 想让 ISO 开机可 SSH / root 密码是什么 | `ENABLE_SSH` 开关 | [F1](#f1-live-账号开机创建而不是构建时创建) / [F3](#f3-到达-grapicaltarget-但没有任何登录提示假死) |
 | 桌面弹 `Unable to contact settings server` | XFCE D-Bus | [G. 桌面定制](#g-桌面定制) |
 | 肉桂窗口没标题栏 / `Cri-3.0.typelib` | 肉桂 | [G2](#g2-肉桂-cinnamon) |
 | RPM 重复下载、`make clean` 丢缓存 | 缓存 | [H. RPM 缓存与清理](#h-rpm-缓存与清理) |
@@ -227,7 +228,7 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 
 这是最容易误判的一点：
 
-- `root`：空密码，由 `mods/03-live-account-mod` 在构建时 `passwd -d root`；
+- `root`：默认（`ENABLE_SSH=0`）为空密码，由 `mods/03-live-account-mod` 在构建时 `passwd -d root`，纯控制台登录；若开启 SSH（`ENABLE_SSH=1`），`mods/04-ssh-mod` 会在 mod 03 之后用 `chpasswd` 把 root 密码设为 **`root`**、启用 `sshd.service` 并写入 `PermitRootLogin yes` / `PasswordAuthentication yes`（`nullok` 仍保留给 liveuser）。
 - `liveuser`：**构建时不存在**。`create-live-user.service`（mods/03 安装，`Before=display-manager.service systemd-user-sessions.service getty@.service`）在开机时运行 `/usr/local/sbin/create-live-user`：
   - `useradd -m -G wheel,autologin liveuser` → 从 `/etc/skel` 复制家目录；
   - `passwd -d liveuser`；
@@ -251,11 +252,11 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 
 - `dnf --installroot` 不应用 systemd presets，rootfs 里没启用 getty。
 - `mods/85-cleanup-mod/install.sh` 已 `systemctl enable getty@tty1.service serial-getty@ttyS0.service`。装了显示管理器后 getty 只是回退，互不冲突。
-- 同 mod 还清空 machine-id、禁用 `sshd.service` / `sshd.socket`（Live 镜像不应开 SSH 监听）。
+- 同 mod 还清空 machine-id。SSH 监听由 `mods/04-ssh-mod` 按 `ENABLE_SSH` 决定：默认 `0` 禁用 `sshd.service` / `sshd.socket` 且 root 空密码；设为 `1` 则安装 openssh-server、启用 `sshd.service`、root 密码 `root` 并允许 root 密码登录。设置入口为 `make cfg` / `make menuconfig`，CI 手动构建的 `enable_ssh` 开关等价于此变量。
 
 ### F4. 传给 chroot 的环境变量不完整
 
-`apply_mods()` 只显式传 `TARGET_FEDORA_VERSION`、`TARGET_NAME`、`TARGET_BUSINESS_NAME`、`TARGET_BUILD_VERSION`。其他只通过环境变量设置的 `args.sh` 项（如 `FEDORA_MIRROR`、自定义仓库变量）在 mod 里会回退到复制进去的 `args.sh` 默认值。
+`apply_mods()` 显式传 `TARGET_FEDORA_VERSION`、`TARGET_NAME`、`TARGET_BUSINESS_NAME`、`TARGET_BUILD_VERSION`、`ENABLE_SSH`。其他只通过环境变量设置的 `args.sh` 项（如 `FEDORA_MIRROR`、自定义仓库变量）在 mod 里会回退到复制进去的 `args.sh` 默认值。
 
 - **需要 mod 看到的配置就写进 `args.sh`**，不要只在 CI 里 `export`。
 - 复制进去的脚本在 `/root/mods/`；`install_all_mods.sh` 按目录名数字顺序执行。
@@ -313,7 +314,7 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 
 - 四个 workflow：`build-iso.yml`（基础 ISO）、`test-xfce.yml`、`test-cinnamon.yml`、`release-iso.yml`（手动发版，见 I2）。**四个都只支持手动 `workflow_dispatch`，没有任何 `push` / `pull_request` 自动触发**——改动推送后不会自动跑构建，需要到 Actions 页手动点 "Run workflow"。测试/build 都在 `ubuntu-latest` 上用 `docker run --privileged` 启动 `fedora:<version>` 容器，因为 chroot 挂载和 livemedia-creator 需要 `CAP_SYS_ADMIN`。
 - 容器内创建普通用户 `builder`（免密 sudo），把整个工作区挂到 `/workspace`，`chown -R builder:builder`，再 `su -p builder -c 'bash test/test-*.sh'`（或 `make bootstrap && make`）。
-- 环境变量通过 `docker run -e` 传入（`TARGET_*`、`SQUASHFS_COMPRESSION`、`CI=1`、`ALLOW_CROSS_VERSION_BUILD=1`），见 D4 的传参限制。
+- 环境变量通过 `docker run -e` 传入（`TARGET_*`、`SQUASHFS_COMPRESSION`、`CI=1`、`ALLOW_CROSS_VERSION_BUILD=1`、`ENABLE_SSH`），见 D4 的传参限制。四个 workflow 都在 `workflow_dispatch` 提供 `enable_ssh` 布尔输入（默认 `false` 关闭），映射为 `ENABLE_SSH` 后经 `docker run -e` 传进容器；设为 `true` 则产出的 ISO 开启 SSH、root/root。
 - 成功判定靠 rootfs 里的标记文件，**必须写在 `/var/tmp`**（测试用 `/var/tmp/.xfce-iso-test-marker`、`.cinnamon-iso-test-marker`）：`/root` 是 `0700 root:root`，普通用户 `builder` 在宿主机无法 stat。
 - **上传策略不同，别照抄**：`test-xfce.yml` / `test-cinnamon.yml` 用 `if: always()` + `if-no-files-found: warn`，失败时也要能拿到日志和部分产物；`build-iso.yml` 用 `if-no-files-found: error` 且没有 `if: always()`，产物缺失即失败、失败时不上传，排查只能看步骤日志。所有 Actions artifact 产物都只保留 1 天。
 - 旧版本的 `build-iso.yml` / `test-xfce.yml` / `test-cinnamon.yml` 曾在 `push` / `pull_request` 时按 `paths` 自动触发（改 `build.sh`、`mods/**`、对应测试文档就会跑 CI），现已全部移除，只保留手动触发；不要按旧描述以为推送会触发构建。
@@ -443,7 +444,7 @@ dnf-cache/         keys/    test/test-results/   *.iso   *.iso.sha256
 5. 确认 `makefile` 有 `chroot`、`iso` 目标；`make chroot`/`make iso` **不**依赖 bootstrap，依赖要手动齐。
 6. 确认 `build.sh` 中保留：`prepare_lorax_templates()` 的全模板树清理与断言、`rebuild_dracut_initrd_from_rootfs()`、`ensure_live_gcd_efi()`、`has_live_module()` 的完整输出抓取、`preserve_rpm_cache()` 在清理之前、`--resultdir` 预删除。
 7. 确认 `mods/03-live-account-mod/install.sh` 仍生成 PAM 栈和 `nullok`、开机创建 `liveuser`、不再有构建时 `fedora` 账号。
-8. 确认 `mods/85-cleanup-mod/install.sh` 启用了 getty 并禁用了 sshd。
+8. 确认 `mods/04-ssh-mod/install.sh` 按 `ENABLE_SSH` 决定 sshd 与 root 密码（默认关闭），`mods/85-cleanup-mod/install.sh` 启用 getty 且不再无条件禁用 sshd。
 9. 定制 rootfs 后一定执行 `make iso`；只跑 `make chroot` 不会更新 ISO。
 10. 提交前避开 `new_building_os/`、`image/`、`fsimg/`、`dist/`、`lmc-result/`、`lorax-templates/`、`dnf-cache/`、`.workbuddy/`（没有 `.gitignore`，全靠人工检查）。
 11. 改动涉及桌面/CI 时，提交推送后重跑对应 workflow；本地验证要启动新 ISO，不要复用旧产物。改宿主依赖时同时检查测试 workflow（手工装依赖）与 `release-iso.yml`（走 `make bootstrap`）两条路径。

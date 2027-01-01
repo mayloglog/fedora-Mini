@@ -23,7 +23,7 @@ make               # full build: rootfs + ISO in dist/
 Optional configuration before building:
 
 ```
-make cfg           # (alias of make customize) set name, version, Fedora release, channel, custom repo (TUI)
+make cfg           # (alias of make customize) set name, version, Fedora release, channel, custom repo, Live SSH (TUI)
 make menuconfig    # edit args.sh in detail (TUI)
 ```
 
@@ -41,7 +41,9 @@ Running `make` directly produces a complete minimal ISO in a single step.
 
 Boot the ISO from dist/ to verify it, or open it with Cubic-fedora to continue customizing.
 
-Live console accounts are `root` and `liveuser` with **empty passwords** — just press Enter at the `Password:` prompt. `root` is configured by `mods/03-live-account-mod` at build time; `liveuser` is created at boot by `create-live-user.service` (installed by the same mod), so it is in `wheel` with passwordless sudo and its /home directory is copied fresh from `/etc/skel` on every boot. Put dotfiles under `/etc/skel` to customize it.
+By default the ISO is **console-only**: live console accounts are `root` and `liveuser` with **empty passwords** — just press Enter at the `Password:` prompt. `root` is configured by `mods/03-live-account-mod` at build time; `liveuser` is created at boot by `create-live-user.service` (installed by the same mod), so it is in `wheel` with passwordless sudo and its /home directory is copied fresh from `/etc/skel` on every boot. Put dotfiles under `/etc/skel` to customize it.
+
+To make the ISO reachable over SSH, choose **y** for Live SSH in `make cfg` / `make menuconfig` (or set `ENABLE_SSH=1`). `mods/04-ssh-mod` then installs `openssh-server`, enables `sshd.service` at boot, sets the `root` password to **`root`**, and allows root password login (`PermitRootLogin yes`). This default credential is for debugging only — change or lock it before installing to disk or exposing the VM to an untrusted network. With `ENABLE_SSH=0` (default), `openssh-server` is not installed, sshd is disabled, and `root` stays empty-password. Manual GitHub Actions builds expose the same `enable_ssh` toggle.
 
 ## Caching and cleanup
 
@@ -63,6 +65,7 @@ All settings live in args.sh, which make customize and make menuconfig edit thro
 - TARGET_ARCH — x86_64 or aarch64. Selected in `make cfg` (default: host architecture); aarch64 produces a UEFI-only ISO and uses minimal-aarch64.ks.
 - SQUASHFS_COMPRESSION — xz (default), zstd, gzip, lzo or lz4.
 - KEEP_DOWNLOADED_RPMS — reuse downloaded packages between builds (default 1).
+- ENABLE_SSH — `0` (default) console-only, root empty password; `1` installs openssh-server, enables sshd at boot and sets root password to `root`. Selected in `make cfg` / `make menuconfig`.
 
 Most settings can also be provided as environment variables, which is how CI builds Fedora 45 without editing args.sh.
 
@@ -72,6 +75,7 @@ Most settings can also be provided as environment variables, which is how CI bui
 - No desktop environment, no branding, no language packs beyond en_US.
 - A generic, hardware-agnostic dracut initrd with the Live root filesystem modules enabled.
 - Standard Fedora Live layout produced by lorax (LiveOS/squashfs.img, images/pxeboot/, EFI + BIOS bootloaders on x86_64, EFI only on aarch64).
+- Optional SSH server (`ENABLE_SSH=1`, off by default) with root/root login for debugging.
 
 ## Project structure
 
@@ -90,7 +94,7 @@ Most settings can also be provided as environment variables, which is how CI bui
 - docs/PITFALLS.zh-CN.md — Chinese handover guide: build/rootfs/boot/desktop/CI pitfalls and multi-machine workflow.
 - docs/iso-cleanup.zh-CN.md — Chinese pre-packaging cleanup checklist for a smaller, cleaner Live ISO.
 - calamares/ — optional Calamares GUI installer bundle for the Live ISO (unpacks ISO:/LiveOS/squashfs.img); see docs/calamares-installer.zh-CN.md.
-- .github/workflows/build-iso.yml — automated ISO build on GitHub Actions.
+- .github/workflows/build-iso.yml — manual (`workflow_dispatch`) ISO build on GitHub Actions, with an `enable_ssh` toggle.
 - .github/workflows/test-xfce.yml — runs the XFCE test and uploads the test ISO as an artifact.
 - .github/workflows/test-cinnamon.yml — runs the Cinnamon test and uploads the test ISO as an artifact.
 

@@ -99,3 +99,16 @@ export DNF_CACHE_DIR="$SCRIPT_DIR/dnf-cache"
 # Passed to livemedia-creator via --squashfs_args when the installed lorax
 # supports it; otherwise lorax's own default is used.
 export SQUASHFS_COMPRESSION="${SQUASHFS_COMPRESSION:-xz}"
+
+#============================
+# Live SSH access / root password
+#============================
+# 1 (y): install openssh-server, enable sshd.service at boot, set root
+#   password to "root" and allow root password login (PermitRootLogin yes).
+#   The ISO is then reachable directly over SSH as root/root (debug only).
+# 0 (n, default): console-only ISO. openssh-server is not installed, sshd is
+#   disabled, and root keeps the empty password set by mods/03-live-account-mod.
+# Selected in `make customize` / `make menuconfig`; build.sh passes it into the
+# chroot via apply_mods so mods/04-ssh-mod can apply it. Manual CI builds use
+# the `enable_ssh` workflow_dispatch input.
+export ENABLE_SSH="${ENABLE_SSH:-0}"

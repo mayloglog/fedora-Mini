@@ -22,7 +22,7 @@ make               # 完整构建：rootfs + ISO，输出到 dist/
 构建前可选的配置步骤：
 
 ```
-make cfg            # （=make customize）设置名称、版本、Fedora 版本、渠道、自定义仓库（TUI）
+make cfg            # （=make customize）设置名称、版本、Fedora 版本、渠道、自定义仓库、是否开启 SSH（TUI）
 make menuconfig     # 细粒度编辑 args.sh（TUI）
 ```
 
@@ -40,7 +40,9 @@ make iso           # 把定制后的 rootfs 重新打包为 dist/*.iso
 
 从 dist/ 启动 ISO 验证，或用 Cubic-fedora 打开继续定制。
 
-Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提示直接回车即可）。root 由 mods/03-live-account-mod 在构建时配置；liveuser 则由同一模块安装的 create-live-user.service 在开机时创建，在 wheel 组且 sudo 免密，/home目录每次开机都从 /etc/skel 全新复制。要定制用户配置，把 dotfiles 放进 /etc/skel。
+默认生成的是**纯控制台 ISO**：Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提示直接回车即可）。root 由 mods/03-live-account-mod 在构建时配置；liveuser 则由同一模块安装的 create-live-user.service 在开机时创建，在 wheel 组且 sudo 免密，/home目录每次开机都从 /etc/skel 全新复制。要定制用户配置，把 dotfiles 放进 /etc/skel。
+
+若希望 ISO 开机即可通过 SSH 连接，可在 `make cfg` / `make menuconfig` 中把「Live SSH access」选为 **y**（或设置 `ENABLE_SSH=1`）：`mods/04-ssh-mod` 会安装 openssh-server、开机启用 sshd.service、把 root 密码设为 **`root`** 并允许 root 密码登录（`PermitRootLogin yes`），可直接以 `root`/`root` 登录。该默认密码仅用于调试，装盘或接入不可信网络前务必修改或锁定。默认 `ENABLE_SSH=0` 时不安装 openssh-server、禁用 sshd、root 保持空密码。GitHub Actions 手动构建也提供同名的 `enable_ssh` 开关。
 
 ## 缓存与清理
 
@@ -62,6 +64,7 @@ Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提
 - TARGET_ARCH — x86_64 或 aarch64。在 `make cfg` 中选择（默认与构建机相同）；aarch64 使用 minimal-aarch64.ks，生成纯 UEFI ISO。
 - SQUASHFS_COMPRESSION — xz（默认）、zstd、gzip、lzo 或 lz4。
 - KEEP_DOWNLOADED_RPMS — 在多次构建间复用下载的包（默认 1）。
+- ENABLE_SSH — `0`（默认）纯控制台、root 空密码；`1` 安装 openssh-server、开机启用 sshd、root 密码设为 `root`。在 `make cfg` / `make menuconfig` 中选择。
 
 大多数设置也可以用环境变量提供，CI 正是通过这种方式在不修改 args.sh 的情况下构建 Fedora 45。
 
@@ -71,6 +74,7 @@ Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提
 - 无桌面环境、无品牌元素、除 en_US 外无语言包。
 - 通用、与硬件无关的 dracut initrd，启用 Live 根文件系统模块。
 - 由 lorax 生成的标准 Fedora Live 布局（LiveOS/squashfs.img、images/pxeboot/、x86_64 为 EFI + BIOS 引导程序，aarch64 仅 EFI）
+- 可选 SSH 服务（`ENABLE_SSH=1`，默认关闭），开启后可用 root/root 登录调试
 
 ## 代码介绍
 
@@ -89,7 +93,7 @@ Live 控制台账号为 root 和 liveuser，**密码为空**（在 Password: 提
 - docs/PITFALLS.zh-CN.md — 中文交接手册：构建 / rootfs / 启动 / 桌面 / CI 踩坑与多机协作流程。
 - docs/iso-cleanup.zh-CN.md — 打包 ISO 前的清理清单（日常清理与深度清理，避免带入构建残留与宿主缓存）。
 - calamares/ — 可选的 Calamares GUI 安装器（解包 ISO:/LiveOS/squashfs.img），打包与使用见 docs/calamares-installer.zh-CN.md。
-- .github/workflows/build-iso.yml — GitHub Actions 自动构建。
+- .github/workflows/build-iso.yml — GitHub Actions 手动构建（含 `enable_ssh` 开关）。
 - .github/workflows/test-xfce.yml — 执行 XFCE 测试并把测试 ISO 作为构建产物输出。
 - .github/workflows/test-cinnamon.yml — 执行肉桂测试并把测试 ISO 作为构建产物输出。
 

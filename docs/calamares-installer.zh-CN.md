@@ -59,7 +59,7 @@ B) 扁平（Cubic 打开后重新保存 / 手工 mksquashfs 重打包的 ISO）
 1. 按 `/lib/modules/<kver>` 推导真实内核版本（**不用 `uname -r`**，chroot 内它是宿主内核）；
 2. 从 `/etc/dracut.conf.d/*.conf` 移除 `dmsquash-live` 模块，**保留** `hostonly="no"` 与 Hyper-V/VMware/KVM/Xen 的 `add_drivers` 白名单，再用 `dracut -f` 重建 initramfs，并用 `lsinitrd -m` 校验不含 `dmsquash-live`；
 3. 清 `/etc/default/grub` 的 Live 参数，`grub2-mkconfig -o /boot/grub2/grub.cfg`；UEFI 用 `grub2-install --target=x86_64-efi|aarch64-efi --removable --force`（生成 `EFI/BOOT/BOOTX64.EFI` 或 `BOOTAA64.EFI`，并补 EFI 侧 `grub.cfg`；`--force` 是因为 Fedora 的 `grub2-install` 默认拒绝写未签名 EFI 二进制，目标机需关闭 Secure Boot），BIOS/Legacy 走 `i386-pc`，GPT 盘缺 `bios_grub` 时用 `parted` 在首分区前空闲区自动补建；
-4. `passwd -l root`，用 `sed -i --follow-symlinks` 移除 authselect 生成栈里的 `nullok`，`PermitRootLogin prohibit-password`；
+4. `passwd -l root`，用 `sed -i --follow-symlinks` 移除 authselect 生成栈里的 `nullok`，`PermitRootLogin prohibit-password`；若构建 ISO 时开启过 `ENABLE_SSH=1`（root/root 且 sshd enabled），这一步是必须的收尾，避免公开默认密码进入装出的磁盘系统；
 5. 停并禁用 `create-live-user.service`，删 `/etc/sudoers.d/10-liveuser-live` 与 `50-autologin.conf`；显式写 `/etc/sudoers.d/10-wheel`（`visudo -cf` 校验）并为 GUI 用户补 `wheel`；按原 `autologin-session` 重建指向新用户的自动登录；
 6. 确保 `NetworkManager.service` enabled，校验 `/etc/fstab` 非空；
 7. `dnf -y remove calamares kpmcore`（不 autoremove，保留共享库与文件系统工具），删 `/etc/calamares`、`/usr/local/bin/calamares-*` 与 `calamares.desktop`。

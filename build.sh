@@ -300,6 +300,7 @@ function apply_mods() {
         TARGET_NAME="$TARGET_NAME" \
         TARGET_BUSINESS_NAME="$TARGET_BUSINESS_NAME" \
         TARGET_BUILD_VERSION="$TARGET_BUILD_VERSION" \
+        ENABLE_SSH="$ENABLE_SSH" \
         /root/mods/install_all_mods.sh -
     print_warn "============================================"
     print_warn "   chroot ENV execution completed!"
